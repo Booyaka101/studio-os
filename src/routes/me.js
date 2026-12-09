@@ -7,6 +7,7 @@ import { getSetting, audit } from '../db/index.js';
 import { notifyPromoted, notifyCancelled } from '../services/notify.js';
 import { normalizePhone } from '../services/sms.js';
 import { ensureReferralCode } from '../services/growth.js';
+import { getClientIntake, upsertClientIntake } from '../services/operations.js';
 import { buildBookingIcs, buildCalendarFeedIcs, instanceFromBookingRow } from '../lib/ics.js';
 import { resolveNow, localDateStr } from '../lib/time.js';
 
@@ -86,12 +87,13 @@ export default function meRoutes(services) {
        FROM referrals WHERE referrer_client_id = ?`
     ).get(client.id);
     const referralRewardCredits = Math.max(0, Math.floor(Number(getSetting(db, 'referral_reward_credits', '1')) || 0));
+    const intake = getClientIntake(db, client.id);
     // NB: the local is named clientInfo because `client` is a reserved EJS
     // option name (client-mode compilation) when present in render data.
     res.render('public/me', {
       title: 'My bookings', clientInfo: client, token, bookings, passes, memberships,
       payments, pendingFees: fees, hasLowCreditPass, windowHours, calendarUrl,
-      referralCode, referralUrl, referralStats, referralRewardCredits,
+      referralCode, referralUrl, referralStats, referralRewardCredits, intake,
     });
   });
 
@@ -193,6 +195,20 @@ export default function meRoutes(services) {
         ? 'Reminder emails enabled.'
         : 'Reminder emails turned off. You will still receive booking confirmations, cancellations, and sign-in links.');
     res.redirect(`/me?token=${encodeURIComponent(token)}`);
+  });
+
+  function redirectBackWith(req, res, token, message) {
+    req.session.flash = message;
+    return res.redirect(`/me?token=${encodeURIComponent(token)}`);
+  }
+
+  r.post('/intake', (req, res) => {
+    const auth = requireClient(req, res);
+    if (!auth) return;
+    const { client, token } = auth;
+    upsertClientIntake(db, client.id, req.body);
+    audit(db, client.email, 'client_intake_update', `client:${client.id}`);
+    return redirectBackWith(req, res, token, 'Health & intake profile saved.');
   });
 
   r.post('/cancel/:bookingId', (req, res) => {

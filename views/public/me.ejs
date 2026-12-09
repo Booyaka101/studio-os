@@ -207,4 +207,44 @@
     <button class="slim outline">Save preferences</button>
   </form>
 </article>
+<% const intakeProfile = typeof intake !== 'undefined' && intake ? intake : {}; %>
+<article>
+  <h5>Health &amp; intake profile</h5>
+  <p><small>Share emergency contacts, injuries, or prenatal notes so instructors can support your practice safely.</small></p>
+  <form method="post" action="/me/intake"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="token" value="<%= token %>">
+    <div class="grid">
+      <label>Emergency contact name
+        <input type="text" name="emergency_contact_name" value="<%= intakeProfile.emergency_contact_name || '' %>">
+      </label>
+      <label>Emergency contact phone
+        <input type="tel" name="emergency_contact_phone" value="<%= intakeProfile.emergency_contact_phone || '' %>">
+      </label>
+    </div>
+    <div class="grid">
+      <label>Experience level
+        <select name="experience_level">
+          <option value="">Select level</option>
+          <option value="beginner" <%= intakeProfile.experience_level === 'beginner' ? 'selected' : '' %>>Beginner</option>
+          <option value="intermediate" <%= intakeProfile.experience_level === 'intermediate' ? 'selected' : '' %>>Intermediate</option>
+          <option value="advanced" <%= intakeProfile.experience_level === 'advanced' ? 'selected' : '' %>>Advanced</option>
+          <% if (intakeProfile.experience_level && !['beginner','intermediate','advanced'].includes(intakeProfile.experience_level)) { %>
+            <option value="<%= intakeProfile.experience_level %>" selected><%= intakeProfile.experience_level %></option>
+          <% } %>
+        </select>
+      </label>
+      <label>Goals
+        <input type="text" name="goals" value="<%= intakeProfile.goals || '' %>" placeholder="Strength, mobility, stress relief">
+      </label>
+    </div>
+    <label>Injuries or safety notes
+      <textarea name="injuries_notes" rows="2" placeholder="List any injuries, surgeries, or areas to avoid"><%= intakeProfile.injuries_notes || '' %></textarea>
+    </label>
+    <label>
+      <input type="checkbox" name="prenatal_postnatal" value="1" <%= intakeProfile.prenatal_postnatal ? 'checked' : '' %>>
+      Prenatal / postnatal
+    </label>
+    <button class="slim outline">Save health &amp; intake profile</button>
+  </form>
+</article>
 <%- include('../partials/foot') %>

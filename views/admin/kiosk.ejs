@@ -48,6 +48,9 @@
             <div class="kiosk-badges">
               <% if (b.spot_label) { %><mark class="spot-badge"><%= b.spot_label %></mark><% } %>
               <% for (const tag of parseTags(b.tags)) { %><span class="badge badge-muted tag-badge"><%= tag %></span><% } %>
+              <% const alert = typeof intakeAlerts !== 'undefined' && intakeAlerts && intakeAlerts[b.client_id]; %>
+              <% if (alert && alert.hasInjury) { %><span class="badge alert-pill-danger" title="<%= alert.injuriesNotes %>">Injury: <%= alert.injuriesNotes.length > 40 ? alert.injuriesNotes.slice(0, 40) + '...' : alert.injuriesNotes %></span><% } %>
+              <% if (alert && alert.prenatal) { %><span class="badge alert-pill-prenatal">Prenatal</span><% } %>
               <% if (b.status === 'no_show') { %><span class="badge badge-warn">No-show</span><% } %>
             </div>
           </div>

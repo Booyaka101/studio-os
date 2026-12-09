@@ -27,8 +27,10 @@ import adminLocationsRoutes from './routes/admin_locations.js';
 import adminWorkshopsRoutes from './routes/admin_workshops.js';
 import adminAppointmentsRoutes from './routes/admin_appointments.js';
 import adminGiftCardRoutes from './routes/admin_giftcards.js';
+<<<<<<< HEAD
 import adminPosRoutes from './routes/admin_pos.js';
 import adminCampaignsRoutes from './routes/admin_campaigns.js';
+import adminSubsRoutes from './routes/admin_subs.js';
 import instructorRoutes from './routes/instructor.js';
 import webhookRoutes from './routes/webhooks.js';
 
@@ -231,8 +233,10 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
   app.use('/admin/workshops', adminWorkshopsRoutes(services));
   app.use('/admin/appointments', adminAppointmentsRoutes(services));
   app.use('/admin/gift-cards', adminGiftCardRoutes(services));
+<<<<<<< HEAD
   app.use('/admin/pos', adminPosRoutes(services));
   app.use('/admin/campaigns', adminCampaignsRoutes(services));
+  app.use('/admin/subs', adminSubsRoutes(services));
   app.use('/admin', adminRoutes(services));
   app.use('/instructor', instructorRoutes(services));
   app.use('/me', meRoutes(services));

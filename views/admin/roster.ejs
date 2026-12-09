@@ -16,6 +16,9 @@
       <td>
         <a href="/admin/clients/<%= b.client_id %>"><%= b.client_name %></a>
         <% for (const tag of parseTags(b.tags)) { %><span class="badge badge-muted tag-badge"><%= tag %></span><% } %>
+        <% const alert = typeof intakeAlerts !== 'undefined' && intakeAlerts && intakeAlerts[b.client_id]; %>
+        <% if (alert && alert.hasInjury) { %><span class="badge alert-pill-danger" title="<%= alert.injuriesNotes %>">Injury: <%= alert.injuriesNotes.length > 40 ? alert.injuriesNotes.slice(0, 40) + '...' : alert.injuriesNotes %></span><% } %>
+        <% if (alert && alert.prenatal) { %><span class="badge alert-pill-prenatal">Prenatal</span><% } %>
         <br><small><%= b.email %></small>
       </td>
       <% if (hasSpots) { %><td><% if (b.spot_label) { %><mark class="spot-badge"><%= b.spot_label %></mark><% } else { %>-<% } %></td><% } %>
@@ -40,6 +43,9 @@
   <% for (const b of waitlist) { %>
     <li><a href="/admin/clients/<%= b.client_id %>"><%= b.client_name %></a>
       <% for (const tag of parseTags(b.tags)) { %><span class="badge badge-muted tag-badge"><%= tag %></span><% } %>
+      <% const wAlert = typeof intakeAlerts !== 'undefined' && intakeAlerts && intakeAlerts[b.client_id]; %>
+      <% if (wAlert && wAlert.hasInjury) { %><span class="badge alert-pill-danger" title="<%= wAlert.injuriesNotes %>">Injury: <%= wAlert.injuriesNotes.length > 40 ? wAlert.injuriesNotes.slice(0, 40) + '...' : wAlert.injuriesNotes %></span><% } %>
+      <% if (wAlert && wAlert.prenatal) { %><span class="badge alert-pill-prenatal">Prenatal</span><% } %>
       <small><%= b.email %></small>
       <form method="post" action="/admin/bookings/<%= b.id %>/status" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <button name="status" value="cancelled" class="slim outline secondary">Remove</button>

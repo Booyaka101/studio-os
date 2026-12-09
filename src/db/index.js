@@ -25,6 +25,7 @@ const MIGRATIONS = [
   { version: 16, file: '016-appointments.sql' },
   { version: 17, file: '017-retail-pos.sql' },
   { version: 18, file: '018-campaigns.sql' },
+  { version: 19, file: '019-sub-intake.sql' },
 ];
 
 const DEFAULT_SETTINGS = {
