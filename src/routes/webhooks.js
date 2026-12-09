@@ -17,10 +17,9 @@ export default function webhookRoutes(services) {
       return res.status(400).json({ error: `Signature verification failed: ${err.message}` });
     }
     try {
-      const result = handleStripeEvent(db, event);
-      if (result.fulfilled && result.kind === 'gift_card' && result.cardId && mailer) {
-        const card = db.prepare('SELECT * FROM gift_cards WHERE id = ?').get(result.cardId);
-        if (card) sendGiftCardRecipientEmail(db, mailer, card, services.baseUrl(req));
+      const { card, ...result } = handleStripeEvent(db, event);
+      if (result.fulfilled && result.kind === 'gift_card' && card && mailer) {
+        sendGiftCardRecipientEmail(db, mailer, card, services.baseUrl(req));
       }
       return res.json({ received: true, ...result });
     } catch (err) {

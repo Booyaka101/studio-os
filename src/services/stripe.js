@@ -295,7 +295,7 @@ export function fulfillCheckoutSession(db, session) {
       if (res.alreadyProcessed) return { fulfilled: false, reason: 'already_processed' };
       if (!res.activated) return { fulfilled: false, reason: res.reason || 'not_pending' };
       audit(db, 'stripe-webhook', 'gift_card_fulfilled', `gift_card:${res.card.id}`);
-      return { fulfilled: true, kind: 'gift_card', cardId: res.card.id };
+      return { fulfilled: true, kind: 'gift_card', cardId: res.card.id, card: res.card };
     }
 
     let client = db.prepare('SELECT * FROM clients WHERE email = ?').get(email);
