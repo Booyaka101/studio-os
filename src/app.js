@@ -15,6 +15,7 @@ import setupRoutes from './routes/setup.js';
 import authRoutes from './routes/auth.js';
 import publicRoutes from './routes/public.js';
 import workshopsRoutes from './routes/workshops.js';
+import appointmentsRoutes from './routes/appointments.js';
 import giftCardRoutes from './routes/giftcards.js';
 import embedRoutes from './routes/embed.js';
 import meRoutes from './routes/me.js';
@@ -24,6 +25,7 @@ import adminSpotsRoutes from './routes/admin_spots.js';
 import adminPromoRoutes from './routes/admin_promos.js';
 import adminLocationsRoutes from './routes/admin_locations.js';
 import adminWorkshopsRoutes from './routes/admin_workshops.js';
+import adminAppointmentsRoutes from './routes/admin_appointments.js';
 import adminGiftCardRoutes from './routes/admin_giftcards.js';
 import instructorRoutes from './routes/instructor.js';
 import webhookRoutes from './routes/webhooks.js';
@@ -173,6 +175,10 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
     windowMs: RL_WINDOW, max: 30, env, now,
     message: 'Too many registration attempts from your address - please wait a few minutes and try again.',
   }));
+  app.post('/appointments/:typeId/book', createRateLimiter({
+    windowMs: RL_WINDOW, max: 30, env, now,
+    message: 'Too many booking attempts from your address - please wait a few minutes and try again.',
+  }));
   app.post('/gift-cards/balance', createRateLimiter({
     windowMs: RL_WINDOW, max: 30, env, now,
     message: 'Too many balance lookup attempts. Please wait 15 minutes and try again.',
@@ -221,12 +227,14 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
   app.use('/admin/promos', adminPromoRoutes(services));
   app.use('/admin/locations', adminLocationsRoutes(services));
   app.use('/admin/workshops', adminWorkshopsRoutes(services));
+  app.use('/admin/appointments', adminAppointmentsRoutes(services));
   app.use('/admin/gift-cards', adminGiftCardRoutes(services));
   app.use('/admin', adminRoutes(services));
   app.use('/instructor', instructorRoutes(services));
   app.use('/me', meRoutes(services));
   app.use('/embed', embedRoutes(services));
   app.use('/workshops', workshopsRoutes(services));
+  app.use('/appointments', appointmentsRoutes(services));
   app.use('/gift-cards', giftCardRoutes(services));
   app.use('/', publicRoutes(services));
 

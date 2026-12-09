@@ -22,6 +22,7 @@ const MIGRATIONS = [
   { version: 13, file: '013-sms-reminders.sql' },
   { version: 14, file: '014-fees-portal.sql' },
   { version: 15, file: '015-growth-crm.sql' },
+  { version: 16, file: '016-appointments.sql' },
 ];
 
 const DEFAULT_SETTINGS = {
