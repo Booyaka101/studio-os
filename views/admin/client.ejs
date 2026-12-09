@@ -1,10 +1,35 @@
 <%- include('../partials/head') %>
 <hgroup>
   <h3><%= clientInfo.name %>
+    <span class="badge badge-brand"><%= clientStats.milestoneLabel %></span>
     <% for (const t of parseTags(clientInfo.tags)) { %><span class="badge badge-muted tag-badge"><%= t %></span><% } %>
   </h3>
   <p><%= clientInfo.email %><% if (clientInfo.phone) { %> · <%= clientInfo.phone %><% } %> · source: <%= clientInfo.source %></p>
 </hgroup>
+
+<div class="grid kpi-grid">
+  <article class="kpi-card">
+    <small>Total attended</small>
+    <h2 style="margin:0.2rem 0;"><%= clientStats.totalAttended %></h2>
+    <small><%= clientStats.firstVisitAt ? `First visit ${fmtDt(clientStats.firstVisitAt, { hour: undefined, minute: undefined })}` : 'No attended visits yet' %></small>
+  </article>
+  <article class="kpi-card">
+    <small>Lifetime spend</small>
+    <h2 style="margin:0.2rem 0;"><%= fmtMoney(clientStats.lifetimeSpendCents) %></h2>
+    <small>Paid packs, memberships, sessions, POS &amp; fees</small>
+  </article>
+  <article class="kpi-card">
+    <small>Milestone status</small>
+    <div style="margin:0.35rem 0;"><span class="badge badge-brand"><%= clientStats.milestoneLabel %></span></div>
+    <small><%= bookings.length %> booking<%= bookings.length === 1 ? '' : 's' %> on record</small>
+  </article>
+  <article class="kpi-card">
+    <small>Referral code</small>
+    <h3 style="margin:0.2rem 0;"><code><%= referralCode %></code></h3>
+    <small><%= referralStats.rewarded %> rewarded (<%= referralStats.creditsEarned %> credit<%= referralStats.creditsEarned === 1 ? '' : 's' %> earned)</small>
+  </article>
+</div>
+
 <div class="grid">
   <article>
     <h5>Profile</h5>
@@ -20,7 +45,15 @@
       <p>Waiver: <strong><%= clientInfo.waiver_signed_at ? `signed ${fmtDt(clientInfo.waiver_signed_at)}` : 'not signed' %></strong>
       <button class="slim outline"><%= clientInfo.waiver_signed_at ? 'Clear' : 'Mark signed' %></button></p>
     </form>
-    <p><small>Magic link (share with client): <a href="<%= magicUrl %>">open</a></small></p>
+    <div style="margin-bottom:0.75rem;">
+      <label><small>Magic link (share with client)</small>
+        <div style="display:flex;gap:0.4rem;align-items:center;">
+          <input type="text" id="client-magic-link" value="<%= magicUrl %>" readonly onclick="this.select()" style="margin:0;font-size:0.85rem;">
+          <button type="button" class="slim outline" onclick="const el=document.getElementById('client-magic-link');if(navigator.clipboard){navigator.clipboard.writeText(el.value);}else{el.select();}this.textContent='Copied!';setTimeout(()=>{this.textContent='Copy';},1500)">Copy</button>
+          <a href="<%= magicUrl %>" role="button" class="slim outline" target="_blank" rel="noopener">Open</a>
+        </div>
+      </label>
+    </div>
     <p><a href="/admin/clients/<%= clientInfo.id %>/export.json" role="button" class="slim outline">Export data (JSON)</a></p>
   </article>
   <article>
@@ -31,7 +64,7 @@
         <% if (packProducts.length) { %>
         <label>From product
           <select onchange="const o=this.selectedOptions[0]; if(o.dataset.credits){this.form.name.value=o.text;this.form.credits.value=o.dataset.credits;this.form.price.value=o.dataset.price;this.form.expires_on.value=o.dataset.expires||''}">
-            <option value="">custom…</option>
+            <option value="">custom...</option>
             <% for (const pp of packProducts) { %>
               <option data-credits="<%= pp.credits %>" data-price="<%= (pp.price_cents/100).toFixed(2) %>"><%= pp.name %></option>
             <% } %>
@@ -59,7 +92,7 @@
         <% if (plans.length) { %>
         <label>Plan
           <select name="plan_id">
-            <option value="">custom…</option>
+            <option value="">custom...</option>
             <% for (const p of plans) { %><option value="<%= p.id %>"><%= p.name %> (<%= fmtMoney(p.price_cents) %>/mo)</option><% } %>
           </select>
         </label>
@@ -134,6 +167,24 @@
     </form>
   </article>
 </section>
+
+<article>
+  <h5>Referrals &amp; Share Link</h5>
+  <div class="grid">
+    <div>
+      <p class="slim-row">Code: <strong><code><%= referralCode %></code></strong></p>
+      <p class="slim-row"><small>Invited: <strong><%= referralStats.total %></strong> · Rewarded: <strong><%= referralStats.rewarded %></strong> · Bonus credits earned: <strong><%= referralStats.creditsEarned %></strong></small></p>
+    </div>
+    <div>
+      <label><small>Referral link</small>
+        <div style="display:flex;gap:0.4rem;align-items:center;">
+          <input type="text" id="client-referral-link" value="<%= `${baseUrl}/?ref=${referralCode}` %>" readonly onclick="this.select()" style="margin:0;font-size:0.85rem;">
+          <button type="button" class="slim outline" onclick="const el=document.getElementById('client-referral-link');if(navigator.clipboard){navigator.clipboard.writeText(el.value);}else{el.select();}this.textContent='Copied!';setTimeout(()=>{this.textContent='Copy';},1500)">Copy</button>
+        </div>
+      </label>
+    </div>
+  </div>
+</article>
 <div class="grid">
   <section>
     <h5>Packs</h5>
@@ -145,7 +196,7 @@
     <h5>Memberships</h5>
     <% if (!memberships.length) { %><p><small>None.</small></p><% } %>
     <% for (const m of memberships) { %>
-      <p class="slim-row"><%= m.plan_name %> — <%= m.status %> ·
+      <p class="slim-row"><%= m.plan_name %> - <%= m.status %> ·
         <%= m.unlimited ? 'unlimited' : `${m.credits_used_this_cycle}/${m.credits_per_month} used` %>
         <% if (m.status === 'active') { %>
         <form method="post" action="/admin/clients/<%= clientInfo.id %>/memberships" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -173,6 +224,7 @@
     <% } %>
   </section>
 </div>
+
 <section>
   <h5>Pending fees</h5>
   <% if (!pendingFees.length) { %><p><small>None.</small></p><% } else { %>
@@ -202,6 +254,30 @@
   </table>
   <% } %>
 </section>
+
+<section id="client-timeline">
+  <h5>Activity timeline</h5>
+  <% if (!timeline.length) { %>
+    <p class="empty-state"><small>No activity recorded yet.</small></p>
+  <% } else { %>
+    <ul class="timeline-list" style="list-style:none;padding-left:0;">
+    <% for (const ev of timeline) { %>
+      <li style="padding:0.45rem 0;border-bottom:1px solid rgba(15,23,42,0.08);display:flex;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;">
+        <div>
+          <span class="badge badge-muted"><%= ev.kind %></span>
+          <strong><% if (ev.href) { %><a href="<%= ev.href %>"><%= ev.title %></a><% } else { %><%= ev.title %><% } %></strong>
+          <small><%= ev.detail %></small>
+        </div>
+        <div class="right">
+          <% if (ev.amountCents !== null && ev.amountCents !== undefined) { %><strong><%= fmtMoney(ev.amountCents) %></strong> · <% } %>
+          <small><%= fmtDt(ev.at) %></small>
+        </div>
+      </li>
+    <% } %>
+    </ul>
+  <% } %>
+</section>
+
 <section>
   <h5>Bookings</h5>
   <table>
