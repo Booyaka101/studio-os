@@ -1,0 +1,77 @@
+<%- include('../partials/head') %>
+<h3>Gift cards</h3>
+<p><small>Active cards: <strong><%= activeCount %></strong> · Outstanding balance: <strong><%= fmtMoney(outstandingCents) %></strong></small></p>
+
+<details open>
+  <summary role="button" class="outline">Issue manual gift card</summary>
+  <form method="post" action="/admin/gift-cards"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="grid">
+      <label>Amount (<%= currency %>) <input type="number" name="amount" step="0.01" min="1" required placeholder="500"></label>
+      <label>Purchaser email (optional) <input type="email" name="purchaser_email" placeholder="buyer@example.com"></label>
+      <label>Expires on (optional) <input type="date" name="expires_on"></label>
+    </div>
+    <div class="grid">
+      <label>Recipient name (optional) <input type="text" name="recipient_name" maxlength="120" placeholder="Alex"></label>
+      <label>Recipient email (emails code immediately) <input type="email" name="recipient_email" placeholder="recipient@example.com"></label>
+    </div>
+    <label>Personal message (optional) <textarea name="message" rows="2" maxlength="500" placeholder="Enjoy your classes!"></textarea></label>
+    <button type="submit">Issue gift card</button>
+  </form>
+</details>
+
+<% if (!cards.length) { %>
+  <p>No gift cards issued yet.</p>
+<% } else { %>
+  <% for (const c of cards) { %>
+    <details>
+      <summary>
+        <strong><%= c.code %></strong>
+        · Balance: <strong><%= fmtMoney(c.balance_cents) %></strong> / <%= fmtMoney(c.initial_cents) %>
+        · Status: <span class="badge <%= c.status === 'active' ? 'badge-brand' : (c.status === 'pending' ? 'badge-warn' : 'badge-muted') %>"><%= c.status %></span>
+        <% if (c.recipient_name || c.recipient_email) { %> · To: <%= c.recipient_name || c.recipient_email %><% } %>
+        <% if (c.expires_on) { %> · Expires: <%= c.expires_on %><% } %>
+      </summary>
+      <div>
+        <p>
+          <small>
+            Created: <%= fmtDt(c.created_at) %>
+            <% if (c.purchaser_email) { %> · Purchaser: <%= c.purchaser_email %><% } %>
+            <% if (c.recipient_email) { %> · Recipient: <%= c.recipient_email %><% } %>
+          </small>
+        </p>
+        <% if (c.message) { %>
+          <p><small>Message: "<%= c.message %>"</small></p>
+        <% } %>
+
+        <div class="slim-row">
+          <% if (c.status === 'pending') { %>
+            <form method="post" action="/admin/gift-cards/<%= c.id %>/activate" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button type="submit" class="slim">Activate (paid)</button></form>
+          <% } %>
+          <% if (c.status === 'active' || c.status === 'pending') { %>
+            <form method="post" action="/admin/gift-cards/<%= c.id %>/void" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button type="submit" class="outline contrast slim">Void</button></form>
+          <% } %>
+        </div>
+
+        <% if (c.redemptions.length) { %>
+          <h5>Redemption history</h5>
+          <table>
+            <thead><tr><th>When</th><th>Amount</th><th>Client</th><th>Reference</th></tr></thead>
+            <tbody>
+              <% for (const red of c.redemptions) { %>
+                <tr>
+                  <td><%= fmtDt(red.created_at) %></td>
+                  <td><%= fmtMoney(red.amount_cents) %></td>
+                  <td><%= red.client_email ? `${red.client_name} (${red.client_email})` : '-' %></td>
+                  <td><%= red.reference || '-' %></td>
+                </tr>
+              <% } %>
+            </tbody>
+          </table>
+        <% } else { %>
+          <p><small>No redemptions yet.</small></p>
+        <% } %>
+      </div>
+    </details>
+  <% } %>
+<% } %>
+<%- include('../partials/foot') %>

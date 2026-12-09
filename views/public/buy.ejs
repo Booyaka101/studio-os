@@ -1,7 +1,7 @@
 <%- include('../partials/head', { adminNav: false }) %>
 <hgroup>
   <h2>Passes &amp; memberships</h2>
-  <p><%= stripeConfigured ? 'Pay securely online, or at the studio.' : 'Purchases are completed at the studio (cash / FPS / bank transfer).' %></p>
+  <p><%= stripeConfigured ? 'Pay securely online, or at the studio.' : 'Purchases are completed at the studio (cash / FPS / bank transfer).' %> <a href="/gift-cards">Gift cards</a></p>
 </hgroup>
 <% if (error) { %><p class="flash error" role="alert"><%= error %></p><% } %>
 <div class="grid">
@@ -15,6 +15,7 @@
         <form method="post" action="/buy/pack/<%= p.id %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
           <input type="email" name="email" required placeholder="you@example.com">
           <input type="text" name="promo_code" placeholder="Promo code (optional)">
+          <input type="text" name="gift_card_code" placeholder="Gift card code (optional)">
           <button type="submit" class="slim"><%= stripeConfigured ? 'Buy online' : 'Reserve - pay at studio' %></button>
         </form>
       </article>

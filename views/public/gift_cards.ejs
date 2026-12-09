@@ -1,0 +1,94 @@
+<%- include('../partials/head', { adminNav: false }) %>
+<hgroup>
+  <h2>Digital gift cards</h2>
+  <p><%= stripeConfigured ? 'Send a gift card online or check an existing balance.' : 'Reserve a gift card to pay at the studio, or check an existing balance.' %></p>
+</hgroup>
+
+<% if (purchased) { %>
+  <article class="flash" role="status">
+    <strong>Thank you for your gift card purchase!</strong>
+    <p>As soon as Stripe confirms payment, your gift card is activated and delivered to the recipient if an email address was provided.</p>
+  </article>
+<% } %>
+
+<% if (pendingCard) { %>
+  <article>
+    <h3>Almost there: pay at the studio</h3>
+    <p>Your gift card reservation for <strong><%= fmtMoney(pendingCard.initial_cents) %></strong> is created with reference code:</p>
+    <p><code style="font-size:1.15rem;"><%= pendingCard.code %></code></p>
+    <ol>
+      <li>Complete payment at the studio (cash / FPS / bank transfer) and mention code <strong><%= pendingCard.code %></strong>.</li>
+      <li>Staff will activate your gift card right away<%= pendingCard.recipient_email ? ` and email it to ${pendingCard.recipient_email}` : '' %>.</li>
+    </ol>
+  </article>
+<% } %>
+
+<div class="grid">
+  <section>
+    <article>
+      <h4>Buy a gift card</h4>
+      <% if (buyError) { %><p class="flash error" role="alert"><%= buyError %></p><% } %>
+      <form method="post" action="/gift-cards/buy"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <label>Amount (<%= currency %>)
+          <select name="amount">
+            <% for (const amt of presets) { %>
+              <option value="<%= amt %>" <%= String(form.amount || '500') === String(amt) ? 'selected' : '' %>><%= fmtMoney(amt * 100) %></option>
+            <% } %>
+            <option value="custom" <%= form.amount === 'custom' ? 'selected' : '' %>>Custom amount</option>
+          </select>
+        </label>
+        <label>Custom amount (<%= currency %>, if selected above)
+          <input type="number" name="custom_amount" min="1" step="0.01" placeholder="e.g. 750" value="<%= form.custom_amount || '' %>">
+        </label>
+        <label>Your email (purchaser)
+          <input type="email" name="purchaser_email" required placeholder="you@example.com" value="<%= form.purchaser_email || '' %>">
+        </label>
+        <label>Recipient name (optional)
+          <input type="text" name="recipient_name" maxlength="120" placeholder="Alex" value="<%= form.recipient_name || '' %>">
+        </label>
+        <label>Recipient email (optional - we will email the code once paid)
+          <input type="email" name="recipient_email" placeholder="friend@example.com" value="<%= form.recipient_email || '' %>">
+        </label>
+        <label>Personal message (optional)
+          <textarea name="message" rows="3" maxlength="500" placeholder="Enjoy a class on me!"><%= form.message || '' %></textarea>
+        </label>
+        <button type="submit"><%= stripeConfigured ? 'Continue to online payment' : 'Reserve gift card - pay at studio' %></button>
+      </form>
+    </article>
+  </section>
+
+  <section>
+    <article>
+      <h4>Check balance</h4>
+      <% if (lookupError) { %><p class="flash error" role="alert"><%= lookupError %></p><% } %>
+      <form method="post" action="/gift-cards/balance"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <label>Gift card code
+          <input type="text" name="code" required placeholder="GC-XXXX-XXXX-XXXX" value="<%= form.lookup_code || '' %>" style="text-transform:uppercase;">
+        </label>
+        <button type="submit" class="outline">Check balance</button>
+      </form>
+
+      <% if (lookup) { %>
+        <hr>
+        <p>
+          Code: <strong><%= lookup.card.code %></strong>
+          <% if (lookup.expired) { %>
+            <span class="badge badge-warn">expired</span>
+          <% } else if (lookup.card.status === 'active') { %>
+            <span class="badge badge-brand">active</span>
+          <% } else { %>
+            <span class="badge badge-muted"><%= lookup.card.status %></span>
+          <% } %>
+        </p>
+        <p>Remaining balance: <strong><%= fmtMoney(lookup.card.balance_cents) %></strong> <small>(initial value <%= fmtMoney(lookup.card.initial_cents) %>)</small></p>
+        <% if (lookup.card.expires_on) { %>
+          <p><small>Expires on <%= lookup.card.expires_on %></small></p>
+        <% } %>
+        <% if (lookup.card.status === 'active' && !lookup.expired && lookup.card.balance_cents > 0) { %>
+          <p><a href="/buy" role="button" class="slim">Redeem on class passes</a></p>
+        <% } %>
+      <% } %>
+    </article>
+  </section>
+</div>
+<%- include('../partials/foot') %>

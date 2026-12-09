@@ -18,6 +18,7 @@ const MIGRATIONS = [
   { version: 9, file: '009-instructor-pay.sql' },
   { version: 10, file: '010-locations.sql' },
   { version: 11, file: '011-workshops.sql' },
+  { version: 12, file: '012-gift-cards.sql' },
 ];
 
 const DEFAULT_SETTINGS = {

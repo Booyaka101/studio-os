@@ -5,7 +5,9 @@ import { upcomingInstances } from '../services/schedule.js';
 import { book, resolvePayment, BookingError } from '../services/booking.js';
 import { getInstanceSpotMap } from '../services/spots.js';
 import { listLocations } from '../services/locations.js';
-import { isEligibleForIntro, validatePromo } from '../services/commerce.js';
+import { isEligibleForIntro, validatePromo, redeemPromo } from '../services/commerce.js';
+import { validateGiftCard, redeemGiftCard } from '../services/giftcards.js';
+import { addDays, localDateStr } from '../lib/time.js';
 import { makeMagicToken } from '../services/auth.js';
 import { emails } from '../services/mailer.js';
 import { isEmail } from '../lib/email.js';
@@ -243,9 +245,68 @@ export default function publicRoutes(services) {
         });
       }
     }
-    const finalCents = promoCheck ? promoCheck.finalCents : product.price_cents;
+    const afterPromoCents = promoCheck ? promoCheck.finalCents : product.price_cents;
     const discountCents = promoCheck ? promoCheck.discountCents : 0;
     const promo = promoCheck ? promoCheck.promo : null;
+
+    const rawGiftCode = String(req.body.gift_card_code || '').trim();
+    let giftCheck = null;
+    if (rawGiftCode) {
+      giftCheck = validateGiftCard(db, rawGiftCode, afterPromoCents);
+      if (!giftCheck.valid) {
+        return res.status(400).render('public/buy', {
+          title: 'Passes & Memberships', ...buyCatalog(), error: giftCheck.error,
+        });
+      }
+    }
+    const giftCard = giftCheck ? giftCheck.card : null;
+    const giftAppliedCents = giftCheck ? giftCheck.appliedCents : 0;
+    const finalCents = giftCheck ? giftCheck.remainingDueCents : afterPromoCents;
+
+    if (finalCents === 0 && giftCard) {
+      try {
+        const redeemed = db.transaction(() => {
+          const client = findOrCreateClient(db, '', email);
+          let updatedCard = giftCard;
+          if (giftAppliedCents > 0) {
+            const resRedeem = redeemGiftCard(db, giftCard.id, {
+              clientId: client.id,
+              amountCents: giftAppliedCents,
+              reference: `pack:${product.name}`,
+            });
+            updatedCard = resRedeem.card;
+          }
+          if (promo) redeemPromo(db, promo.id);
+          const tz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
+          const expiresOn = product.validity_days
+            ? addDays(localDateStr(tz), product.validity_days) : null;
+          db.prepare(
+            `INSERT INTO passes (client_id, name, credits_total, credits_remaining, expires_on, price_paid_cents, source)
+             VALUES (?, ?, ?, ?, ?, ?, 'purchase')`
+          ).run(client.id, product.name, product.credits, product.credits, expiresOn, giftAppliedCents);
+          audit(db, client.email, 'pack_gift_card_fulfilled', `client:${client.id} product:${product.id} gift_card:${giftCard.id}`);
+          return { client, updatedCard };
+        })();
+        return res.render('public/buy_thanks', {
+          title: 'Pass ready',
+          giftCardPass: {
+            productName: product.name,
+            credits: product.credits,
+            email: redeemed.client.email,
+            code: redeemed.updatedCard.code,
+            appliedCents: giftAppliedCents,
+            remainingBalanceCents: redeemed.updatedCard.balance_cents,
+          },
+        });
+      } catch (err) {
+        return res.status(400).render('public/buy', {
+          title: 'Passes & Memberships',
+          ...buyCatalog(),
+          error: err.message || 'Could not redeem gift card.',
+        });
+      }
+    }
+
     if (services.stripe.checkoutReady) {
       try {
         const session = await services.stripe.createPackCheckout({
@@ -257,6 +318,8 @@ export default function publicRoutes(services) {
           promoCode: promo ? promo.code : null,
           promoCodeId: promo ? promo.id : null,
           discountCents,
+          giftCardId: giftCard ? giftCard.id : null,
+          giftCardAppliedCents: giftAppliedCents,
         });
         return res.redirect(303, session.url);
       } catch (err) {
@@ -265,7 +328,7 @@ export default function publicRoutes(services) {
     }
     res.render('public/buy_manual', {
       title: 'Almost there', product, plan: null, email, error: null,
-      promo, discountCents, finalCents,
+      promo, discountCents, giftCard, giftAppliedCents, finalCents,
     });
   });
 
