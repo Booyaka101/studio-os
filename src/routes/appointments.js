@@ -1,16 +1,16 @@
 import { Router } from 'express';
-import { marked } from 'marked';
 import { audit, getSetting } from '../db/index.js';
 import { isEmail } from '../lib/email.js';
 import { buildAppointmentIcs } from '../lib/ics.js';
-import { withBrandedHtml } from '../lib/branding.js';
+import { renderSafeMarkdown, withBrandedHtml } from '../lib/branding.js';
 import { resolveNow } from '../lib/time.js';
-import { makeMagicToken } from '../services/auth.js';
+import { makeMagicToken, verifyMagicToken } from '../services/auth.js';
 import { listLocations } from '../services/locations.js';
 import { emails } from '../services/mailer.js';
 import {
   AppointmentError,
   bookAppointment,
+  cancelAppointment,
   getAppointment,
   getAppointmentType,
   getAvailableSlots,
@@ -62,14 +62,25 @@ export default function appointmentsRoutes(services) {
   });
 
   r.get('/booking/:id.ics', (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    const token = typeof req.query.token === 'string' ? req.query.token : '';
+    const tokenClientId = verifyMagicToken(db, token, { now: resolveNow(services.now).getTime() });
+    if (!tokenClientId) {
+      return res.status(403).type('text/plain').send('Forbidden.');
+    }
     const id = Number(req.params.id);
     const appt = Number.isInteger(id) && id > 0 ? getAppointment(db, id) : null;
     if (!appt) {
       return res.status(404).type('text/plain').send('Appointment not found.');
     }
+    if (appt.client_id !== tokenClientId) {
+      return res.status(403).type('text/plain').send('Forbidden.');
+    }
     const studio = getSetting(db, 'studio_name', 'Studio OS') || 'Studio OS';
     const cal = buildAppointmentIcs({
       appointment: appt,
+      client: { id: appt.client_id, name: appt.client_name, email: appt.client_email },
       studio,
       baseUrl: services.baseUrl(req),
       method: appt.status === 'cancelled' ? 'CANCEL' : 'REQUEST',
@@ -115,7 +126,7 @@ export default function appointmentsRoutes(services) {
       filterInstructor,
       filterLocation,
       filterDay,
-      waiverHtml: marked.parse(getSetting(db, 'waiver_markdown', '')),
+      waiverHtml: renderSafeMarkdown(getSetting(db, 'waiver_markdown', '')),
       error: null,
       form: {},
     });
@@ -159,7 +170,7 @@ export default function appointmentsRoutes(services) {
         filterInstructor,
         filterLocation,
         filterDay,
-        waiverHtml: marked.parse(getSetting(db, 'waiver_markdown', '')),
+        waiverHtml: renderSafeMarkdown(getSetting(db, 'waiver_markdown', '')),
         error,
         form: {
           name,
@@ -219,13 +230,19 @@ export default function appointmentsRoutes(services) {
             currency: getSetting(db, 'currency', 'HKD'),
           });
         } catch (err) {
+          try {
+            cancelAppointment(db, result.appointment.id, { nowIso });
+          } catch (_) {
+            // Best-effort cleanup if cancellation fails.
+          }
           return next(err);
         }
       }
 
       const baseUrl = services.baseUrl(req);
-      const token = makeMagicToken(db, result.client.id);
+      const token = makeMagicToken(db, result.client.id, { now: nowDate.getTime() });
       const magicUrl = `${baseUrl}/me?token=${token}`;
+      const baseIcsUrl = `/appointments/booking/${result.appointment.id}.ics?token=${encodeURIComponent(token)}`;
       const when = `${res.locals.fmtDt(result.appointment.starts_at)} - ${res.locals.fmtDt(result.appointment.ends_at)}`;
       const studio = getSetting(db, 'studio_name', 'the studio') || 'the studio';
       let paymentNote = 'Pay at studio';
@@ -265,7 +282,7 @@ export default function appointmentsRoutes(services) {
         appointment: result.appointment,
         appointmentType: type,
         magicUrl: mailer.smtpConfigured ? null : magicUrl,
-        icsUrl: `/appointments/booking/${result.appointment.id}.ics`,
+        icsUrl: !mailer.smtpConfigured ? baseIcsUrl : null,
       });
     } catch (err) {
       if (err instanceof AppointmentError) {
