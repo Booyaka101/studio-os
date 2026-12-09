@@ -14,6 +14,9 @@
       <td>
         <%= b.client_name %>
         <% for (const tag of parseTags(b.tags)) { %><span class="badge badge-muted tag-badge"><%= tag %></span><% } %>
+        <% const alert = typeof intakeAlerts !== 'undefined' && intakeAlerts && intakeAlerts[b.client_id]; %>
+        <% if (alert && alert.hasInjury) { %><span class="badge alert-pill-danger" title="<%= alert.injuriesNotes %>">Injury: <%= alert.injuriesNotes.length > 40 ? alert.injuriesNotes.slice(0, 40) + '...' : alert.injuriesNotes %></span><% } %>
+        <% if (alert && alert.prenatal) { %><span class="badge alert-pill-prenatal">Prenatal</span><% } %>
       </td>
       <% if (hasSpots) { %><td><% if (b.spot_label) { %><mark class="spot-badge"><%= b.spot_label %></mark><% } else { %>-<% } %></td><% } %>
       <td><%= b.status === 'attended' ? 'checked-in' : b.status.replace(/_/g, ' ') %></td>

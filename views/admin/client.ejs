@@ -94,6 +94,46 @@
     </details>
   </article>
 </div>
+<section id="client-intake">
+  <article>
+    <h5>Intake &amp; Emergency Contact</h5>
+    <% const intakeProfile = typeof intake !== 'undefined' && intake ? intake : {}; %>
+    <form method="post" action="/admin/clients/<%= clientInfo.id %>/intake"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="grid">
+        <label>Emergency contact name
+          <input type="text" name="emergency_contact_name" value="<%= intakeProfile.emergency_contact_name || '' %>">
+        </label>
+        <label>Emergency contact phone
+          <input type="tel" name="emergency_contact_phone" value="<%= intakeProfile.emergency_contact_phone || '' %>">
+        </label>
+      </div>
+      <div class="grid">
+        <label>Experience level
+          <select name="experience_level">
+            <option value="">Not specified</option>
+            <option value="beginner" <%= intakeProfile.experience_level === 'beginner' ? 'selected' : '' %>>Beginner</option>
+            <option value="intermediate" <%= intakeProfile.experience_level === 'intermediate' ? 'selected' : '' %>>Intermediate</option>
+            <option value="advanced" <%= intakeProfile.experience_level === 'advanced' ? 'selected' : '' %>>Advanced</option>
+            <% if (intakeProfile.experience_level && !['beginner','intermediate','advanced'].includes(intakeProfile.experience_level)) { %>
+              <option value="<%= intakeProfile.experience_level %>" selected><%= intakeProfile.experience_level %></option>
+            <% } %>
+          </select>
+        </label>
+        <label>Goals
+          <input type="text" name="goals" value="<%= intakeProfile.goals || '' %>">
+        </label>
+      </div>
+      <label>Injuries or safety notes
+        <textarea name="injuries_notes" rows="2"><%= intakeProfile.injuries_notes || '' %></textarea>
+      </label>
+      <label>
+        <input type="checkbox" name="prenatal_postnatal" value="1" <%= intakeProfile.prenatal_postnatal ? 'checked' : '' %>>
+        Prenatal / postnatal
+      </label>
+      <button class="slim">Save intake</button>
+    </form>
+  </article>
+</section>
 <div class="grid">
   <section>
     <h5>Packs</h5>

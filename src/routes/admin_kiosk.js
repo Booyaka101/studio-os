@@ -3,6 +3,7 @@ import { requireAdmin } from '../services/auth.js';
 import { getSetting, audit } from '../db/index.js';
 import { markAttendance, BookingError } from '../services/booking.js';
 import { parseTags } from '../services/growth.js';
+import { getIntakeAlertsForClients } from '../services/operations.js';
 import { localDateStr, zonedToUtc, addDays, resolveNow } from '../lib/time.js';
 
 export default function adminKioskRoutes(services) {
@@ -44,6 +45,7 @@ export default function adminKioskRoutes(services) {
       todayClasses,
       roster: [],
       parseTags,
+      intakeAlerts: {},
     });
   });
 
@@ -66,6 +68,7 @@ export default function adminKioskRoutes(services) {
        WHERE b.class_instance_id = ? AND b.status IN ('booked','attended','no_show')
        ORDER BY c.name COLLATE NOCASE, b.created_at`
     ).all(inst.id);
+    const intakeAlerts = getIntakeAlertsForClients(db, roster.map((b) => b.client_id));
 
     res.render('admin/kiosk', {
       title: `Kiosk - ${inst.class_name}`,
@@ -74,6 +77,7 @@ export default function adminKioskRoutes(services) {
       todayClasses: [],
       roster,
       parseTags,
+      intakeAlerts,
     });
   });
 

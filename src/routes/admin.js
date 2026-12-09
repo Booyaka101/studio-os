@@ -22,6 +22,9 @@ import { pendingFees, resolveFee } from '../services/fees.js';
 import {
   normalizeTags, parseTags, exportClientData, applyReferral, rewardReferralIfEligible,
 } from '../services/growth.js';
+import {
+  getClientIntake, upsertClientIntake, getIntakeAlertsForClients,
+} from '../services/operations.js';
 
 export default function adminRoutes(services) {
   const { db, mailer, stripe } = services;
@@ -490,8 +493,12 @@ export default function adminRoutes(services) {
     const instructors = db.prepare('SELECT * FROM instructors WHERE active = 1 OR id = ? ORDER BY name')
       .all(inst.instructor_id);
     const spotMap = getInstanceSpotMap(db, inst.id);
+    const intakeAlerts = getIntakeAlertsForClients(
+      db,
+      [...roster, ...waitlist].map((b) => b.client_id)
+    );
     res.render('admin/roster', {
-      title: `Roster - ${inst.class_name}`, inst, roster, waitlist, instructors, spotMap, parseTags,
+      title: `Roster - ${inst.class_name}`, inst, roster, waitlist, instructors, spotMap, parseTags, intakeAlerts,
     });
   });
 
@@ -661,11 +668,12 @@ export default function adminRoutes(services) {
     const plans = db.prepare('SELECT * FROM membership_plans WHERE active = 1').all();
     const packProducts = db.prepare('SELECT * FROM pack_products WHERE active = 1').all();
     const clientPendingFees = pendingFees(db, { clientId: client.id });
+    const intake = getClientIntake(db, client.id);
     const magicUrl = `${services.baseUrl(req)}/me?token=${makeMagicToken(db, client.id)}`;
     // `client` is a reserved EJS option name - pass as clientInfo.
     res.render('admin/client', {
       title: client.name, clientInfo: client, bookings, passes, memberships, payments,
-      pendingFees: clientPendingFees, plans, packProducts, magicUrl, parseTags,
+      pendingFees: clientPendingFees, plans, packProducts, magicUrl, parseTags, intake,
     });
   });
 
@@ -681,6 +689,15 @@ export default function adminRoutes(services) {
         .run(req.body.name || client.name, req.body.phone ?? client.phone, req.body.notes ?? client.notes, tags, client.id);
     }
     audit(db, who(req), 'client_update', `client:${client.id}`);
+    res.redirect(`/admin/clients/${client.id}`);
+  });
+
+  r.post('/clients/:id/intake', (req, res) => {
+    const client = db.prepare('SELECT id FROM clients WHERE id = ?').get(req.params.id);
+    if (!client) return res.status(404).render('error', { title: 'Not found', message: 'Client not found.' });
+    upsertClientIntake(db, client.id, req.body);
+    audit(db, who(req), 'client_intake_update', `client:${client.id}`);
+    req.session.flash = 'Client intake profile saved.';
     res.redirect(`/admin/clients/${client.id}`);
   });
 
