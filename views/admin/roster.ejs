@@ -6,12 +6,14 @@
      <% if (inst.status === 'cancelled') { %> · <mark>CANCELLED</mark><% } %></p>
 </hgroup>
 <% if (inst.notes) { %><p><small><%= inst.notes %></small></p><% } %>
+<% const hasSpots = Boolean(spotMap || roster.some((b) => b.spot_label)); %>
 <table>
-  <thead><tr><th>Client</th><th>Paid with</th><th>Status</th><th>Actions</th></tr></thead>
+  <thead><tr><th>Client</th><% if (hasSpots) { %><th>Spot</th><% } %><th>Paid with</th><th>Status</th><th>Actions</th></tr></thead>
   <tbody>
   <% for (const b of roster) { %>
     <tr>
       <td><a href="/admin/clients/<%= b.client_id %>"><%= b.client_name %></a><br><small><%= b.email %></small></td>
+      <% if (hasSpots) { %><td><% if (b.spot_label) { %><mark class="spot-badge"><%= b.spot_label %></mark><% } else { %>-<% } %></td><% } %>
       <td><%= b.paid_with.replace(/_/g, ' ') %></td>
       <td><%= b.status %></td>
       <td>
@@ -24,7 +26,7 @@
       </td>
     </tr>
   <% } %>
-  <% if (!roster.length) { %><tr><td colspan="4">No bookings yet.</td></tr><% } %>
+  <% if (!roster.length) { %><tr><td colspan="<%= hasSpots ? 5 : 4 %>">No bookings yet.</td></tr><% } %>
   </tbody>
 </table>
 <% if (waitlist.length) { %>
@@ -70,6 +72,16 @@
           <option value="comp">Comp (free)</option>
         </select>
       </label>
+      <% if (spotMap) { %>
+        <label>Spot
+          <select name="spot_label">
+            <option value="">Auto-assign</option>
+            <% for (const label of spotMap.availableLabels) { %>
+              <option value="<%= label %>"><%= label %></option>
+            <% } %>
+          </select>
+        </label>
+      <% } %>
     </div>
     <button>Add to class</button>
   </form>

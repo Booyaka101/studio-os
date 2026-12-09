@@ -7,6 +7,9 @@
   <% } else { %>
     <h2>You're booked!</h2>
     <p><strong><%= inst.class_name %></strong> · <%= fmtDt(inst.starts_at) %></p>
+    <% if (result.booking.spot_label) { %>
+      <p>Spot: <mark class="spot-badge"><%= result.booking.spot_label %></mark></p>
+    <% } %>
     <p>Payment:
       <% if (result.booking.paid_with === 'pack') { const n = result.instance.credits_required ?? 1; %><%= n %> credit<%= n === 1 ? '' : 's' %> deducted from your class pack.
       <% } else if (result.booking.paid_with === 'membership') { %>covered by your membership.

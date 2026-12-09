@@ -14,6 +14,14 @@
       <label>Drop-in price <input type="number" name="drop_in_price" value="0" min="0" step="0.01"></label>
       <label>Credits required <input type="number" name="credits_required" value="1" min="1"></label>
     </div>
+    <label>Spot layout (optional)
+      <select name="spot_layout_id">
+        <option value="">None (no spot map)</option>
+        <% for (const l of layouts) { if (!l.active) continue; %>
+          <option value="<%= l.id %>"><%= l.name %> (<%= l.rows %>x<%= l.cols %>)</option>
+        <% } %>
+      </select>
+    </label>
     <button>Add</button>
   </form>
 </details>
@@ -35,6 +43,14 @@
         <label>Drop-in price <input type="number" name="drop_in_price" value="<%= (t.drop_in_price_cents / 100).toFixed(2) %>" step="0.01"></label>
         <label>Credits <input type="number" name="credits_required" value="<%= t.credits_required %>"></label>
       </div>
+      <label>Spot layout (optional)
+        <select name="spot_layout_id">
+          <option value="">None (no spot map)</option>
+          <% for (const l of layouts) { if (!l.active && l.id !== t.spot_layout_id) continue; %>
+            <option value="<%= l.id %>" <%= l.id === t.spot_layout_id ? 'selected' : '' %>><%= l.name %> (<%= l.rows %>x<%= l.cols %>)<%= l.active ? '' : ' (inactive)' %></option>
+          <% } %>
+        </select>
+      </label>
       <div class="grid">
         <button>Save</button>
         <button name="action" value="toggle" class="outline secondary"><%= t.active ? 'Deactivate' : 'Reactivate' %></button>

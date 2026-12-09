@@ -5,6 +5,7 @@
 
 import { getSetting } from '../db/index.js';
 import { localDateStr, hoursBetween, addDays } from '../lib/time.js';
+import { getInstanceSpotMap, firstAvailableSpot } from './spots.js';
 
 export class BookingError extends Error {
   constructor(code, message) {
@@ -175,17 +176,48 @@ export function book(db, clientId, instanceId, options = {}) {
 
     const full = bookedCount(db, instanceId) >= inst.capacity;
     const status = full ? 'waitlist' : 'booked';
+    let spotLabel = null;
+    if (status === 'booked' && inst.spot_layout_id) {
+      const hasExplicitSpot = options.spotLabel !== undefined && options.spotLabel !== null && options.spotLabel !== '';
+      if (hasExplicitSpot) {
+        const requested = String(options.spotLabel).trim();
+        const spotMap = getInstanceSpotMap(db, instanceId);
+        const cell = spotMap && spotMap.cells.find((c) => c.active && c.label === requested);
+        if (!cell) {
+          throw new BookingError('invalid_spot', 'Selected spot is not valid for this class');
+        }
+        if (cell.taken) {
+          throw new BookingError('spot_taken', 'That spot was just taken. Please pick another.');
+        }
+        spotLabel = cell.label;
+      } else {
+        spotLabel = firstAvailableSpot(db, instanceId);
+        if (!spotLabel) {
+          throw new BookingError('spot_taken', 'That spot was just taken. Please pick another.');
+        }
+      }
+    }
+
     // Credits are deducted at booking time for confirmed spots only; waitlisted
     // bookings deduct when promoted (spec is silent — pragmatic choice).
     if (status === 'booked') deduct(db, resolution, creditsNeeded);
 
-    const info = db.prepare(
-      `INSERT INTO bookings (class_instance_id, client_id, status, paid_with, pass_id, membership_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    ).run(instanceId, clientId, status, resolution.paidWith,
-      status === 'booked' ? resolution.passId ?? null : null,
-      status === 'booked' ? resolution.membershipId ?? null : null,
-      nowIso);
+    let info;
+    try {
+      info = db.prepare(
+        `INSERT INTO bookings (class_instance_id, client_id, status, paid_with, pass_id, membership_id, spot_label, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(instanceId, clientId, status, resolution.paidWith,
+        status === 'booked' ? resolution.passId ?? null : null,
+        status === 'booked' ? resolution.membershipId ?? null : null,
+        spotLabel,
+        nowIso);
+    } catch (err) {
+      if (err && err.code === 'SQLITE_CONSTRAINT_UNIQUE' && /spot_label|uq_booking_instance_spot/i.test(err.message)) {
+        throw new BookingError('spot_taken', 'That spot was just taken. Please pick another.');
+      }
+      throw err;
+    }
     const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(info.lastInsertRowid);
     const paymentId = options.recordDue && !full ? recordDropInDue(db, booking, inst) : null;
     return { booking, waitlisted: full, instance: inst, paymentId };
@@ -198,14 +230,19 @@ function promoteNext(db, inst, nowIso) {
     "SELECT * FROM bookings WHERE class_instance_id = ? AND status = 'waitlist' ORDER BY created_at, id LIMIT 1"
   ).get(inst.id);
   if (!next) return null;
+  let spotLabel = null;
+  if (inst.spot_layout_id) {
+    spotLabel = firstAvailableSpot(db, inst.id);
+    if (!spotLabel) return null;
+  }
   const creditsNeeded = inst.credits_required ?? 1;
   // Re-resolve payment at promotion time (their pass may have expired meanwhile).
   let resolution = resolvePayment(db, next.client_id, inst, { now: nowIso });
   if (resolution.paidWith === 'drop_in') resolution.paidWith = 'drop_in_manual';
   deduct(db, resolution, creditsNeeded);
   db.prepare(
-    'UPDATE bookings SET status = ?, paid_with = ?, pass_id = ?, membership_id = ? WHERE id = ?'
-  ).run('booked', resolution.paidWith, resolution.passId ?? null, resolution.membershipId ?? null, next.id);
+    'UPDATE bookings SET status = ?, paid_with = ?, pass_id = ?, membership_id = ?, spot_label = ? WHERE id = ?'
+  ).run('booked', resolution.paidWith, resolution.passId ?? null, resolution.membershipId ?? null, spotLabel, next.id);
   const promoted = db.prepare('SELECT * FROM bookings WHERE id = ?').get(next.id);
   recordDropInDue(db, promoted, inst);
   return promoted;

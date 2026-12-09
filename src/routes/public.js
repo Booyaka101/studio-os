@@ -3,6 +3,7 @@ import { marked } from 'marked';
 import { getSetting, audit } from '../db/index.js';
 import { upcomingInstances } from '../services/schedule.js';
 import { book, resolvePayment, BookingError } from '../services/booking.js';
+import { getInstanceSpotMap } from '../services/spots.js';
 import { makeMagicToken } from '../services/auth.js';
 import { emails } from '../services/mailer.js';
 import { isEmail } from '../lib/email.js';
@@ -58,6 +59,8 @@ export default function publicRoutes(services) {
     res.render('public/class', {
       title: inst.class_name, inst,
       full: inst.booked_count >= inst.capacity,
+      spotMap: getInstanceSpotMap(db, inst.id),
+      selectedSpot: null,
       waiverHtml: marked.parse(getSetting(db, 'waiver_markdown', '')),
       error: null, form: {},
     });
@@ -68,9 +71,11 @@ export default function publicRoutes(services) {
     if (!inst || inst.status !== 'scheduled') {
       return res.status(404).render('error', { title: 'Not found', message: 'Class not found.' });
     }
-    const { name, email, waiver_agree } = req.body;
+    const { name, email, waiver_agree, spot_label } = req.body;
     const renderErr = (error, status = 400) => res.status(status).render('public/class', {
       title: inst.class_name, inst, full: inst.booked_count >= inst.capacity,
+      spotMap: getInstanceSpotMap(db, inst.id),
+      selectedSpot: spot_label || null,
       waiverHtml: marked.parse(getSetting(db, 'waiver_markdown', '')),
       error, form: { name, email },
     });
@@ -88,7 +93,7 @@ export default function publicRoutes(services) {
           db.prepare('UPDATE clients SET waiver_signed_at = ? WHERE id = ?')
             .run(new Date().toISOString(), client.id);
         }
-        const booked = book(db, client.id, inst.id, { recordDue: true });
+        const booked = book(db, client.id, inst.id, { recordDue: true, spotLabel: spot_label });
         audit(db, client.email, booked.waitlisted ? 'waitlist_join' : 'booking_create',
           `instance:${inst.id} booking:${booked.booking.id}`);
         return { client, ...booked };
@@ -138,6 +143,8 @@ export default function publicRoutes(services) {
           in_past: 'This class has already started.',
           class_cancelled: 'This class has been cancelled.',
           no_credits: 'Your pass no longer has enough credits.',
+          invalid_spot: 'Selected spot is not valid for this class.',
+          spot_taken: 'That spot was just taken. Please pick another.',
         };
         return renderErr(messages[err.code] || err.message, 409);
       }
