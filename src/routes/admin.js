@@ -432,22 +432,30 @@ export default function adminRoutes(services) {
        AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.class_instance_id = class_instances.id)
        AND NOT EXISTS (SELECT 1 FROM sub_requests sr WHERE sr.class_instance_id = class_instances.id)`
     ).run(ruleId, nowIso);
-    if (tableExists(db, 'sub_requests')) {
-      db.prepare(
-        `UPDATE sub_requests SET status = 'cancelled', resolved_at = COALESCE(resolved_at, ?)
-         WHERE status = 'open'
-           AND class_instance_id IN (
-             SELECT id FROM class_instances
-             WHERE rule_id = ? AND starts_at > ? AND status = 'scheduled'
-               AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.class_instance_id = class_instances.id AND b.status != 'cancelled')
-           )`
-      ).run(nowIso.replace(/\.\d{3}Z$/, 'Z'), ruleId, nowIso);
-    }
-    db.prepare(
-      `UPDATE class_instances SET status = 'cancelled'
+    const softCancelledIds = db.prepare(
+      `SELECT id FROM class_instances
        WHERE rule_id = ? AND starts_at > ? AND status = 'scheduled'
          AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.class_instance_id = class_instances.id AND b.status != 'cancelled')`
-    ).run(ruleId, nowIso);
+    ).pluck().all(ruleId, nowIso);
+    if (softCancelledIds.length) {
+      if (tableExists(db, 'sub_requests')) {
+        db.prepare(
+          `UPDATE sub_requests SET status = 'cancelled', resolved_at = COALESCE(resolved_at, ?)
+           WHERE status = 'open'
+             AND class_instance_id IN (
+               SELECT id FROM class_instances
+               WHERE rule_id = ? AND starts_at > ? AND status = 'scheduled'
+                 AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.class_instance_id = class_instances.id AND b.status != 'cancelled')
+             )`
+        ).run(nowIso.replace(/\.\d{3}Z$/, 'Z'), ruleId, nowIso);
+      }
+      db.prepare(
+        `UPDATE class_instances SET status = 'cancelled'
+         WHERE rule_id = ? AND starts_at > ? AND status = 'scheduled'
+           AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.class_instance_id = class_instances.id AND b.status != 'cancelled')`
+      ).run(ruleId, nowIso);
+    }
+    return softCancelledIds;
   };
 
   r.post('/rules/:id', (req, res) => {
@@ -495,14 +503,59 @@ export default function adminRoutes(services) {
          JOIN class_types ct ON ct.id = sr.class_type_id WHERE sr.id = ?`
       ).pluck().get(ruleId);
       const before = effectiveCapacity(req.params.id);
+      const tz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
       db.transaction(() => {
         db.prepare(
           'UPDATE schedule_rules SET class_type_id=?, instructor_id=?, weekday=?, start_time=?, capacity_override=?, active_from=?, active_until=?, location_id=? WHERE id=?'
         ).run(classTypeId, instrIdOpt.value, weekdayOpt.value,
           b.start_time, override, b.active_from || null,
           b.active_until || null, loc.locationId, req.params.id);
-        dropUnbookedFutureInstances(req.params.id);
+        const softCancelledIds = dropUnbookedFutureInstances(req.params.id);
         generateInstances(db);
+        if (softCancelledIds.length) {
+          const ruleRow = db.prepare(
+            `SELECT sr.*, ct.capacity AS type_capacity, ct.duration_min, ct.spot_layout_id, ct.active AS type_active
+             FROM schedule_rules sr JOIN class_types ct ON ct.id = sr.class_type_id
+             WHERE sr.id = ?`
+          ).get(req.params.id);
+          if (ruleRow && ruleRow.active === 1 && ruleRow.type_active === 1) {
+            const nowIso = new Date().toISOString();
+            const restoredCapacity = ruleRow.capacity_override ?? ruleRow.type_capacity;
+            const placeholders = softCancelledIds.map(() => '?').join(', ');
+            const candidates = db.prepare(
+              `SELECT id, starts_at, instructor_id FROM class_instances
+               WHERE id IN (${placeholders}) AND starts_at > ?`
+            ).all(...softCancelledIds, nowIso);
+            const restoreStmt = db.prepare(
+              `UPDATE class_instances
+               SET status = 'scheduled', class_type_id = ?, instructor_id = ?, location_id = ?,
+                   spot_layout_id = ?, duration_min = ?, capacity = ?
+               WHERE id = ?`
+            );
+            const nextInstr = ruleRow.instructor_id
+              ? db.prepare('SELECT name FROM instructors WHERE id = ?').get(ruleRow.instructor_id)
+              : null;
+            for (const ci of candidates) {
+              const day = localDateStr(tz, ci.starts_at);
+              if (weekdayOf(day) !== ruleRow.weekday) continue;
+              if (localTimeStr(tz, ci.starts_at) !== ruleRow.start_time) continue;
+              if (ruleRow.active_from && day < ruleRow.active_from) continue;
+              if (ruleRow.active_until && day > ruleRow.active_until) continue;
+              restoreStmt.run(
+                ruleRow.class_type_id,
+                ruleRow.instructor_id,
+                ruleRow.location_id ?? null,
+                ruleRow.spot_layout_id ?? null,
+                ruleRow.duration_min,
+                restoredCapacity,
+                ci.id
+              );
+              if (ci.instructor_id !== ruleRow.instructor_id) {
+                syncPortalAssignments(db, ci.id, ci.instructor_id, nextInstr ? nextInstr.name : null);
+              }
+            }
+          }
+        }
       })();
       const after = effectiveCapacity(req.params.id);
       const ids = after === before ? [] : db.prepare(
@@ -511,7 +564,6 @@ export default function adminRoutes(services) {
       ).pluck().all(req.params.id, classTypeId, new Date().toISOString(), before);
       const promoted = resizeFuture(req, res, ids, after);
       // Booked classes stay where they were, so say if any are now off-pattern.
-      const tz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
       const stranded = db.prepare(
         "SELECT starts_at FROM class_instances WHERE rule_id = ? AND starts_at > ? AND status = 'scheduled'"
       ).all(req.params.id, new Date().toISOString()).filter((ci) => (

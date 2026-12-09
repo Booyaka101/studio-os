@@ -9,7 +9,12 @@ import { createApp } from '../src/app.js';
 import { createMailer } from '../src/services/mailer.js';
 import { createUser, makeMagicToken } from '../src/services/auth.js';
 import { createGiftCard } from '../src/services/giftcards.js';
-import { book, markAttendance } from '../src/services/booking.js';
+import { book, cancelBooking, markAttendance } from '../src/services/booking.js';
+import { createProduct, recordRetailSale } from '../src/services/pos.js';
+import {
+  createAppointmentType, addAvailability, getAvailableSlots, bookAppointment, cancelAppointment,
+} from '../src/services/appointments.js';
+import { requestSub } from '../src/services/operations.js';
 import { makeClassType, makeInstance, makeClient, csrfToken } from './helpers.js';
 
 const OUTBOX = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-review-gaps-outbox-'));
@@ -391,4 +396,234 @@ test('me Billing Portal and fee payment handle unconfigured Stripe, resolved fee
   res = await agent.post(`/me/fees/999999/pay?token=${encodeURIComponent(token)}`).type('form').send({ _csrf });
   assert.equal(res.status, 404);
   assert.match(res.text, /Fee not found/);
+});
+
+// ---------------------------------------------------------------------------
+// Rule edit: restore unbooked soft-cancelled instances & preserve pre-cancelled
+// ---------------------------------------------------------------------------
+
+test('POST /admin/rules/:id restores matching soft-cancelled instances (cancelled booking / sub_request), syncs portal assignments, and keeps pre-cancelled rows cancelled', async () => {
+  const { db, app } = makeEnv();
+  const agent = request.agent(app);
+  const _csrf = await loginAs(agent, 'owner@gaps.test');
+
+  const instr1 = db.prepare("INSERT INTO instructors (name, bio, active) VALUES ('Teacher', '', 1)").run().lastInsertRowid;
+  const instr2 = db.prepare("INSERT INTO instructors (name, bio, active) VALUES ('Coach Two', '', 1)").run().lastInsertRowid;
+  const user1 = db.prepare("SELECT id FROM users WHERE email = 'teach@gaps.test'").get();
+  const user2Id = createUser(db, { email: 'coach2@gaps.test', password: 'password123', name: 'Coach Two', role: 'instructor' });
+
+  const layoutId = db.prepare(
+    "INSERT INTO spot_layouts (name, rows, cols, spots_json, active) VALUES ('Mat Grid', 1, 2, '[]', 1)"
+  ).run().lastInsertRowid;
+  const locId = db.prepare(
+    "INSERT INTO locations (name, address, timezone, active) VALUES ('Soho', '123 Staunton St', 'Asia/Hong_Kong', 1)"
+  ).run().lastInsertRowid;
+
+  const type1 = makeClassType(db, { name: 'Vinyasa', capacity: 8, duration: 60 });
+  const type2 = db.prepare(
+    'INSERT INTO class_types (name, duration_min, capacity, drop_in_price_cents, credits_required, spot_layout_id) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run('Reformer Flow', 45, 12, 20000, 1, layoutId).lastInsertRowid;
+
+  // Create weekly rule on Monday 09:00
+  let res = await agent.post('/admin/rules').type('form').send({
+    _csrf,
+    class_type_id: String(type1),
+    instructor_id: String(instr1),
+    weekday: '1',
+    start_time: '09:00',
+  });
+  assert.equal(res.status, 302);
+  const rule = db.prepare('SELECT * FROM schedule_rules ORDER BY id DESC LIMIT 1').get();
+  assert.ok(rule);
+
+  const futureInstances = db.prepare(
+    'SELECT * FROM class_instances WHERE rule_id = ? AND starts_at > ? ORDER BY starts_at'
+  ).all(rule.id, new Date().toISOString());
+  assert.ok(futureInstances.length >= 4, 'expected at least 4 future instances');
+
+  const instPlain = futureInstances[0];
+  const instCancelledBooking = futureInstances[1];
+  const instSubReq = futureInstances[2];
+  const instPreCancelled = futureInstances[3];
+
+  // Instance 0: has a cancelled booking + portal assignment for Teacher
+  const clientId = makeClient(db, { name: 'Cancel Client', email: 'cancel@gaps.test' });
+  const bk = book(db, clientId, instCancelledBooking.id);
+  cancelBooking(db, bk.booking.id, { forceRefund: true });
+  db.prepare('INSERT INTO instructor_class_assignments (instructor_id, class_id) VALUES (?, ?)').run(user1.id, instCancelledBooking.id);
+
+  // Instance 1: has a sub_request
+  requestSub(db, { classInstanceId: instSubReq.id, instructorId: instr1, note: 'Need cover' });
+
+  // Instance 2: deliberately pre-cancelled one-off prior to rule edit
+  db.prepare("UPDATE class_instances SET status = 'cancelled' WHERE id = ?").run(instPreCancelled.id);
+
+  // Edit rule keeping weekday=1 and start_time=09:00, changing class_type, instructor, location, capacity_override
+  res = await agent.post(`/admin/rules/${rule.id}`).type('form').send({
+    _csrf,
+    class_type_id: String(type2),
+    instructor_id: String(instr2),
+    weekday: '1',
+    start_time: '09:00',
+    capacity_override: '15',
+    location_id: String(locId),
+  });
+  assert.equal(res.status, 302);
+
+  // Instance 0 (prior cancelled booking): restored to 'scheduled' with updated attributes & synced portal assignment
+  const after0 = db.prepare('SELECT * FROM class_instances WHERE id = ?').get(instCancelledBooking.id);
+  assert.equal(after0.status, 'scheduled');
+  assert.equal(after0.class_type_id, type2);
+  assert.equal(after0.instructor_id, instr2);
+  assert.equal(after0.location_id, locId);
+  assert.equal(after0.spot_layout_id, layoutId);
+  assert.equal(after0.duration_min, 45);
+  assert.equal(after0.capacity, 15);
+  const assign0 = db.prepare('SELECT instructor_id FROM instructor_class_assignments WHERE class_id = ?').pluck().all(instCancelledBooking.id);
+  assert.deepEqual(assign0, [user2Id]);
+
+  // Instance 1 (sub_request): restored to 'scheduled' with updated attributes
+  const after1 = db.prepare('SELECT * FROM class_instances WHERE id = ?').get(instSubReq.id);
+  assert.equal(after1.status, 'scheduled');
+  assert.equal(after1.class_type_id, type2);
+  assert.equal(after1.instructor_id, instr2);
+  assert.equal(after1.location_id, locId);
+  assert.equal(after1.capacity, 15);
+
+  // Instance 2 (pre-cancelled): stays 'cancelled'
+  const after2 = db.prepare('SELECT * FROM class_instances WHERE id = ?').get(instPreCancelled.id);
+  assert.equal(after2.status, 'cancelled');
+
+  // Instance 3 (plain unbooked): was deleted and regenerated with updated attributes
+  assert.equal(db.prepare('SELECT * FROM class_instances WHERE id = ?').get(instPlain.id), undefined);
+  const regen3 = db.prepare('SELECT * FROM class_instances WHERE rule_id = ? AND starts_at = ?').get(rule.id, instPlain.starts_at);
+  assert.ok(regen3);
+  assert.equal(regen3.status, 'scheduled');
+  assert.equal(regen3.class_type_id, type2);
+  assert.equal(regen3.instructor_id, instr2);
+
+  // Move start_time to 10:00 -> old 09:00 instance with cancelled booking no longer matches pattern, stays 'cancelled'
+  res = await agent.post(`/admin/rules/${rule.id}`).type('form').send({
+    _csrf,
+    class_type_id: String(type2),
+    instructor_id: String(instr2),
+    weekday: '1',
+    start_time: '10:00',
+    capacity_override: '15',
+    location_id: String(locId),
+  });
+  assert.equal(res.status, 302);
+  const movedAfter0 = db.prepare('SELECT status FROM class_instances WHERE id = ?').get(instCancelledBooking.id);
+  assert.equal(movedAfter0.status, 'cancelled');
+});
+
+// ---------------------------------------------------------------------------
+// admin_pos & admin_appointments HTTP error / flash branches
+// ---------------------------------------------------------------------------
+
+test('admin_pos returns 404 for unknown receipt and flashes on invalid price, missing stock input, and repeat refund', async () => {
+  const { db, app } = makeEnv();
+  const agent = request.agent(app);
+  const _csrf = await loginAs(agent, 'owner@gaps.test');
+
+  // GET /admin/pos/sales/999 -> 404
+  const r404 = await agent.get('/admin/pos/sales/999');
+  assert.equal(r404.status, 404);
+  assert.match(r404.text, /Receipt not found/);
+
+  // Invalid negative price
+  let res = await agent.post('/admin/pos/products').type('form').send({
+    _csrf, sku: 'MAT-1', name: 'Yoga Mat', price: '-5',
+  });
+  assert.equal(res.status, 302);
+  assert.match((await agent.get('/admin/pos')).text, /Price must be 0 or greater/);
+
+  // Missing price
+  res = await agent.post('/admin/pos/products').type('form').send({
+    _csrf, sku: 'MAT-2', name: 'Yoga Block', price: '',
+  });
+  assert.equal(res.status, 302);
+  assert.match((await agent.get('/admin/pos')).text, /Price is required/);
+
+  // Create product & test stock input branches
+  const prod = createProduct(db, {
+    sku: 'STR-1', name: 'Yoga Strap', category: 'props', priceCents: 12000, stockQty: 5,
+  }, 'owner@gaps.test');
+
+  // Missing both delta and stock_qty
+  res = await agent.post(`/admin/pos/products/${prod.id}/stock`).type('form').send({ _csrf });
+  assert.equal(res.status, 302);
+  assert.match((await agent.get('/admin/pos')).text, /Enter a stock quantity or adjustment/);
+
+  // Valid absolute stock_qty update
+  res = await agent.post(`/admin/pos/products/${prod.id}/stock`).type('form').send({ _csrf, stock_qty: '9' });
+  assert.equal(res.status, 302);
+  assert.match((await agent.get('/admin/pos')).text, /Stock updated for Yoga Strap: 9 in stock/);
+
+  // Refund twice -> second refund flashes already refunded
+  const sale = recordRetailSale(db, {
+    items: [{ productId: prod.id, qty: 1 }],
+    method: 'cash',
+    staffEmail: 'owner@gaps.test',
+  });
+  await agent.post(`/admin/pos/sales/${sale.id}/refund`).type('form').send({ _csrf });
+  assert.match((await agent.get('/admin/pos')).text, /refunded and items restocked/);
+  await agent.post(`/admin/pos/sales/${sale.id}/refund`).type('form').send({ _csrf, return_to: 'receipt' });
+  assert.match((await agent.get(`/admin/pos/sales/${sale.id}`)).text, /was already refunded/);
+});
+
+test('admin_appointments flashes on invalid price/price_cents, unknown IDs, and already-cancelled status', async () => {
+  const { db, app } = makeEnv();
+  const agent = request.agent(app);
+  const _csrf = await loginAs(agent, 'owner@gaps.test');
+
+  // Invalid price
+  let res = await agent.post('/admin/appointments/types').type('form').send({
+    _csrf, name: 'Private 1:1', price: '-10', duration_min: '60', buffer_min: '15',
+  });
+  assert.equal(res.status, 302);
+  assert.match((await agent.get('/admin/appointments')).text, /Price must be 0 or greater/);
+
+  // Invalid price_cents
+  res = await agent.post('/admin/appointments/types').type('form').send({
+    _csrf, name: 'Private 1:1', price_cents: '-50', duration_min: '60', buffer_min: '15',
+  });
+  assert.equal(res.status, 302);
+  assert.match((await agent.get('/admin/appointments')).text, /Price must be 0 or greater/);
+
+  // Unknown type toggle
+  res = await agent.post('/admin/appointments/types/999999/toggle').type('form').send({ _csrf });
+  assert.equal(res.status, 302);
+  assert.match((await agent.get('/admin/appointments')).text, /Session type not found/);
+
+  // Unknown availability delete
+  res = await agent.post('/admin/appointments/availability/999999/delete').type('form').send({ _csrf });
+  assert.equal(res.status, 302);
+  assert.match((await agent.get('/admin/appointments')).text, /Availability window not found/);
+
+  // Unknown appointment status update
+  res = await agent.post('/admin/appointments/999999/status').type('form').send({ _csrf, status: 'cancelled' });
+  assert.equal(res.status, 302);
+  assert.match((await agent.get('/admin/appointments')).text, /Appointment not found/);
+
+  // Already-cancelled appointment
+  const instrId = db.prepare("INSERT INTO instructors (name, bio, active) VALUES ('Coach', '', 1)").run().lastInsertRowid;
+  const apptType = createAppointmentType(db, { name: '1:1 Rehab', durationMin: 60, priceCents: 50000, bufferMin: 15 });
+  for (let wd = 0; wd < 7; wd++) {
+    addAvailability(db, { instructorId: instrId, weekday: wd, startTime: '09:00', endTime: '17:00' });
+  }
+  const slots = getAvailableSlots(db, { appointmentTypeId: apptType.id, instructorId: instrId, days: 3 });
+  assert.ok(slots.length > 0);
+  const clientId = makeClient(db, { email: 'appt@gaps.test' });
+  const appt = bookAppointment(db, {
+    appointmentTypeId: apptType.id,
+    instructorId: instrId,
+    clientId,
+    startsAt: slots[0].startsAt,
+  });
+  cancelAppointment(db, appt.id);
+
+  res = await agent.post(`/admin/appointments/${appt.id}/status`).type('form').send({ _csrf, status: 'cancelled' });
+  assert.equal(res.status, 302);
+  assert.match((await agent.get('/admin/appointments')).text, /Appointment is already cancelled/);
 });

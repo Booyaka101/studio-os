@@ -21,7 +21,7 @@ Node on a $5 VPS or a spare machine at the studio.
 - 1:1 private appointments (`/appointments`) with instructor availability,
   buffer windows, and class/appointment collision prevention
 - Interactive floorplan / spot picker layouts (`/admin/spots`) and
-  multi-location support (`/admin/locations`) with per-location timezones
+  multi-location support (`/admin/locations`) with per-location addresses
 - Atomic capacity, FIFO waitlist with auto-promotion, cancellation-window
   policy, and automated late-cancel / no-show fees
 - Admin: studio command dashboard, rosters + one-tap check-in kiosk
@@ -310,8 +310,9 @@ What's *not* there yet — plan accordingly:
 
 ## Backups
 
-Admin → Settings → **Download backup** produces a consistent snapshot via
-SQLite `VACUUM INTO`. Or just copy `data/studio.db` while the app is stopped.
+Admin → Settings → **Download backup** (owner only; `staff` accounts get
+`403`) produces a consistent snapshot via SQLite `VACUUM INTO`. Or just copy
+`data/studio.db` while the app is stopped.
 It's one file — cron it anywhere.
 
 Back up `TOTP_ENCRYPTION_KEY` and any externally configured `APP_SECRET` separately
@@ -355,7 +356,7 @@ npm run dev     # --watch mode
 ```
 
 Stack: Node 22+, Express, better-sqlite3 (WAL), EJS + HTMX + Pico.css
-(vendored). No frontend build. 319+ automated tests cover the booking engine
+(vendored). No frontend build. 370+ automated tests cover the booking engine
 (capacity races, waitlist FIFO, credit deduct/refund, late-cancel policy,
 spot maps), schedule materialization across timezones, schema migrations,
 1:1 appointments, workshops, gift cards, retail POS, broadcast campaigns,
@@ -364,10 +365,10 @@ Stripe webhook fulfillment against a mock client.
 
 ## Current limitations
 
-- **Studio-wide default timezone on global settings:** locations carry their
-  own timezone and address for local schedule and 1:1 appointment displays, while
-  global horizon materialization and studio-wide defaults use the primary
-  studio timezone.
+- **Studio-wide timezone on global settings:** `locations.timezone` is stored
+  and shown as location metadata, while schedule, booking, and 1:1 appointment
+  displays (as well as global horizon materialization) use the studio-wide
+  `timezone` setting (`settings.timezone`).
 - See [Security](#security) for what is and isn't covered (opt-in staff 2FA;
   single-instance in-memory rate limiter; HTTPS via your reverse proxy).
 - Membership renewal bookkeeping is driven by Stripe webhooks; cash memberships
