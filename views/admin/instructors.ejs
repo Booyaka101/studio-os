@@ -7,16 +7,24 @@
       <label>Name <input name="name" required></label>
       <label>Bio <input name="bio"></label>
     </div>
+    <div class="grid">
+      <label>Pay per class <input type="number" name="pay_per_class" value="0" min="0" step="0.01"></label>
+      <label>Bonus per attendee <input type="number" name="pay_per_attendee" value="0" min="0" step="0.01"></label>
+    </div>
     <button>Add</button>
   </form>
 </details>
 <% for (const i of instructors) { %>
   <details>
-    <summary><strong><%= i.name %></strong><%= i.active ? '' : ' · INACTIVE' %></summary>
+    <summary><strong><%= i.name %></strong><% if (i.pay_per_class_cents || i.pay_per_attendee_cents) { %> · <%= fmtMoney(i.pay_per_class_cents) %>/class + <%= fmtMoney(i.pay_per_attendee_cents) %>/attendee<% } %><%= i.active ? '' : ' · INACTIVE' %></summary>
     <form method="post" action="/admin/instructors/<%= i.id %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <div class="grid">
         <label>Name <input name="name" value="<%= i.name %>" required></label>
         <label>Bio <input name="bio" value="<%= i.bio %>"></label>
+      </div>
+      <div class="grid">
+        <label>Pay per class <input type="number" name="pay_per_class" value="<%= ((i.pay_per_class_cents || 0) / 100).toFixed(2) %>" min="0" step="0.01"></label>
+        <label>Bonus per attendee <input type="number" name="pay_per_attendee" value="<%= ((i.pay_per_attendee_cents || 0) / 100).toFixed(2) %>" min="0" step="0.01"></label>
       </div>
       <div class="grid">
         <button>Save</button>
