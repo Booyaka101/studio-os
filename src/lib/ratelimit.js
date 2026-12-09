@@ -78,7 +78,11 @@ export function createRateLimiter({
     },
     handler(req, res) {
       // The app-wide limiter runs before the view locals exist.
-      res.locals = { settings: {}, user: null, flash: null, ...res.locals };
+      res.locals = {
+        settings: {}, user: null, flash: null,
+        brandColor: '#4f7cac', logoUrl: '', studioWebsite: '',
+        ...res.locals,
+      };
       res.set('Retry-After', String(Math.ceil(windowMs / 1000)));
       res.status(429).render('error', {
         title: 'Too many requests',

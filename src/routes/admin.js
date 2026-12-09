@@ -13,6 +13,7 @@ import { emails } from '../services/mailer.js';
 import { notifyPromoted, notifyCancelled } from '../services/notify.js';
 import { localDateStr, localTimeStr, zonedToUtc, addDays, weekdayOf } from '../lib/time.js';
 import { isEmail } from '../lib/email.js';
+import { sanitizeHttpUrl } from '../lib/branding.js';
 
 export default function adminRoutes(services) {
   const { db, mailer, stripe } = services;
@@ -723,18 +724,19 @@ export default function adminRoutes(services) {
 
   // ---------------------------------------------------------------- settings
   r.get('/settings', (req, res) => {
-    res.render('admin/settings', { title: 'Settings' });
+    res.render('admin/settings', { title: 'Settings', baseUrl: services.baseUrl(req) });
   });
 
   r.post('/settings', (req, res) => {
     const b = req.body;
+    const errors = [];
     if (b.studio_name) setSetting(db, 'studio_name', b.studio_name.trim());
     if (b.currency) setSetting(db, 'currency', b.currency.toUpperCase().slice(0, 3));
     if (b.timezone) {
       try {
         new Intl.DateTimeFormat('en', { timeZone: b.timezone });
         setSetting(db, 'timezone', b.timezone);
-      } catch { req.session.flash = 'Invalid timezone — not saved.'; }
+      } catch { errors.push('Invalid timezone, not saved.'); }
     }
     if (b.cancellation_window_hours !== undefined) {
       setSetting(db, 'cancellation_window_hours', String(Math.max(0, Number(b.cancellation_window_hours) || 0)));
@@ -749,8 +751,44 @@ export default function adminRoutes(services) {
       setSetting(db, 'late_cancel_policy', b.late_cancel_policy === 'refund' ? 'refund' : 'forfeit');
     }
     if (b.waiver_markdown !== undefined) setSetting(db, 'waiver_markdown', b.waiver_markdown);
+    if (b.brand_color !== undefined) {
+      const color = String(b.brand_color).trim();
+      if (!color) {
+        setSetting(db, 'brand_color', '#4f7cac');
+      } else if (/^#[0-9a-fA-F]{6}$/.test(color)) {
+        setSetting(db, 'brand_color', color.toLowerCase());
+      } else {
+        errors.push('Invalid brand color (must be #rrggbb).');
+      }
+    }
+    if (b.studio_tagline !== undefined) {
+      setSetting(db, 'studio_tagline', String(b.studio_tagline).trim().slice(0, 200));
+    }
+    if (b.studio_address !== undefined) {
+      setSetting(db, 'studio_address', String(b.studio_address).trim().slice(0, 300));
+    }
+    if (b.studio_website !== undefined) {
+      const rawWeb = String(b.studio_website).trim();
+      if (!rawWeb) {
+        setSetting(db, 'studio_website', '');
+      } else {
+        const safeWeb = sanitizeHttpUrl(rawWeb);
+        if (safeWeb) setSetting(db, 'studio_website', safeWeb);
+        else errors.push('Invalid studio website URL (must use http:// or https://).');
+      }
+    }
+    if (b.logo_url !== undefined) {
+      const rawLogo = String(b.logo_url).trim();
+      if (!rawLogo) {
+        setSetting(db, 'logo_url', '');
+      } else {
+        const safeLogo = sanitizeHttpUrl(rawLogo);
+        if (safeLogo) setSetting(db, 'logo_url', safeLogo);
+        else errors.push('Invalid logo URL (must use http:// or https://).');
+      }
+    }
     audit(db, who(req), 'settings_update', 'settings');
-    if (!req.session.flash) req.session.flash = 'Settings saved.';
+    req.session.flash = errors.length ? errors.join(' ') : 'Settings saved.';
     res.redirect('/admin/settings');
   });
 

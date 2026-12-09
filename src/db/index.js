@@ -26,6 +26,11 @@ const DEFAULT_SETTINGS = {
   horizon_weeks: '8',
   reminder_hours_before: '24',
   pass_expiry_notice_days: '7',
+  brand_color: '#4f7cac',
+  studio_tagline: '',
+  studio_address: '',
+  studio_website: '',
+  logo_url: '',
 };
 
 /**

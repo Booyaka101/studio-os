@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getSetting, allSettings } from './db/index.js';
 import { formatInTz } from './lib/time.js';
+import { sanitizeBrandColor, sanitizeHttpUrl } from './lib/branding.js';
 import { createRateLimiter } from './lib/ratelimit.js';
 import { createMailer } from './services/mailer.js';
 import { createStripeService } from './services/stripe.js';
@@ -12,6 +13,7 @@ import { createTotpService } from './services/totp.js';
 import setupRoutes from './routes/setup.js';
 import authRoutes from './routes/auth.js';
 import publicRoutes from './routes/public.js';
+import embedRoutes from './routes/embed.js';
 import meRoutes from './routes/me.js';
 import adminRoutes from './routes/admin.js';
 import instructorRoutes from './routes/instructor.js';
@@ -59,6 +61,30 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
   // the 100kb default refused any studio with more than a few hundred clients.
   app.use('/admin/import', express.urlencoded({ extended: true, limit: '20mb' }));
   app.use(express.urlencoded({ extended: true }));
+
+  // Dynamic PWA manifest reflecting studio name and brand color (mounted before express.static).
+  app.get('/manifest.json', (req, res) => {
+    const studioName = getSetting(db, 'studio_name', '') || 'Studio OS';
+    const themeColor = sanitizeBrandColor(getSetting(db, 'brand_color', '#4f7cac'));
+    res.json({
+      name: studioName,
+      short_name: studioName,
+      description: 'Class schedule and bookings',
+      start_url: '/',
+      display: 'standalone',
+      background_color: '#ffffff',
+      theme_color: themeColor,
+      icons: [
+        {
+          src: '/js/icon.svg',
+          sizes: 'any',
+          type: 'image/svg+xml',
+          purpose: 'any',
+        },
+      ],
+    });
+  });
+
   app.use(express.static(path.join(__dirname, '..', 'public')));
   // A ceiling on everything else, well above what a busy front desk or a
   // shared studio wifi does. Static files don't count, and the Stripe
@@ -81,6 +107,9 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
     // today; this is so none can start to.
     const { app_secret: _secret, ...s } = allSettings(db);
     res.locals.settings = s;
+    res.locals.brandColor = sanitizeBrandColor(s.brand_color);
+    res.locals.logoUrl = sanitizeHttpUrl(s.logo_url);
+    res.locals.studioWebsite = sanitizeHttpUrl(s.studio_website);
     res.locals.tz = s.timezone || 'Asia/Hong_Kong';
     res.locals.currency = s.currency || 'HKD';
     res.locals.fmtDt = (iso, opts) => formatInTz(res.locals.tz, iso, opts);
@@ -161,6 +190,7 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
   app.use('/admin', adminRoutes(services));
   app.use('/instructor', instructorRoutes(services));
   app.use('/me', meRoutes(services));
+  app.use('/embed', embedRoutes(services));
   app.use('/', publicRoutes(services));
 
   // 404 + error handler
@@ -170,7 +200,11 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
     console.error('[error]', err);
     // Body-parser errors (oversized or malformed bodies) arrive before the
     // locals middleware has run, and the layout can't render without these.
-    res.locals = { settings: {}, user: null, flash: null, ...res.locals };
+    res.locals = {
+      settings: {}, user: null, flash: null,
+      brandColor: '#4f7cac', logoUrl: '', studioWebsite: '',
+      ...res.locals,
+    };
     const status = err.status >= 400 && err.status < 500 ? err.status : 500;
     res.status(status).render('error', { title: 'Error', message: err.expose ? err.message : 'Something went wrong.' });
   });

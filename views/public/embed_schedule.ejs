@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= title %> - <%= settings.studio_name || 'Studio OS' %></title>
+  <link rel="stylesheet" href="/vendor/pico.min.css">
+  <link rel="stylesheet" href="/css/custom.css">
+  <meta name="theme-color" content="<%= brandColor %>">
+  <style>:root { --brand-color: <%= brandColor %>; --pico-primary: <%= brandColor %>; --pico-primary-background: <%= brandColor %>; --pico-primary-border: <%= brandColor %>; }</style>
+</head>
+<body class="embed-body">
+<main class="container embed-container">
+  <form method="get" action="/embed/schedule" class="grid filters">
+    <select name="type" onchange="this.form.submit()" aria-label="Filter by class">
+      <option value="">All classes</option>
+      <% for (const t of types) { %>
+        <option value="<%= t.id %>" <%= filterType === t.id ? 'selected' : '' %>><%= t.name %></option>
+      <% } %>
+    </select>
+    <select name="instructor" onchange="this.form.submit()" aria-label="Filter by instructor">
+      <option value="">All instructors</option>
+      <% for (const i of instructors) { %>
+        <option value="<%= i.id %>" <%= filterInstructor === i.id ? 'selected' : '' %>><%= i.name %></option>
+      <% } %>
+    </select>
+  </form>
+  <% if (!instances.length) { %>
+    <article>No upcoming classes match. Check back soon!</article>
+  <% } %>
+  <%
+    let lastDay = '';
+    for (const inst of instances) {
+      const day = fmtDt(inst.starts_at, { weekday: 'long', day: 'numeric', month: 'long', hour: undefined, minute: undefined });
+  %>
+    <% if (day !== lastDay) { lastDay = day; %><h4 class="day-header"><%= day %></h4><% } %>
+    <article class="class-row" style="border-left: 6px solid <%= inst.color %>">
+      <div class="grid">
+        <div>
+          <strong><%= fmtDt(inst.starts_at, { weekday: undefined, day: undefined, month: undefined }) %></strong>
+          · <a href="/class/<%= inst.id %>" target="_top"><%= inst.class_name %></a>
+          <% if (inst.instructor_name) { %><small>with <%= inst.instructor_name %></small><% } %>
+        </div>
+        <div class="right">
+          <% const left = inst.capacity - inst.booked_count; %>
+          <% if (left > 0) { %>
+            <span class="badge badge-brand"><%= left %> spot<%= left === 1 ? '' : 's' %> left</span>
+            <a href="/class/<%= inst.id %>" target="_top" role="button" class="slim">Book</a>
+          <% } else { %>
+            <span class="badge badge-warn">Full<% if (inst.waitlist_count) { %> · <%= inst.waitlist_count %> waitlisted<% } %></span>
+            <a href="/class/<%= inst.id %>" target="_top" role="button" class="slim outline">Join waitlist</a>
+          <% } %>
+        </div>
+      </div>
+    </article>
+  <% } %>
+  <p class="embed-footer"><small><a href="/" target="_top">View full schedule at <%= settings.studio_name || 'Studio OS' %></a></small></p>
+</main>
+</body>
+</html>

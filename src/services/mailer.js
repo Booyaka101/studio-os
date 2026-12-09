@@ -37,13 +37,14 @@ export function createMailer({ env = process.env, outboxDir } = {}) {
   return {
     smtpConfigured,
     /** Fire-and-forget safe: never throws, logs failures. */
-    async send({ to, subject, text, ics }) {
+    async send({ to, subject, text, html, ics }) {
       const from = env.SMTP_FROM || 'studio-os@localhost';
       const cal = normalizeIcs(ics);
       try {
         if (smtpConfigured) {
           const t = await getTransport();
           const mail = { from, to, subject, text };
+          if (html) mail.html = html;
           if (cal) {
             mail.icalEvent = {
               filename: cal.filename,
@@ -57,22 +58,56 @@ export function createMailer({ env = process.env, outboxDir } = {}) {
           const stamp = new Date().toISOString().replace(/[:.]/g, '-');
           const safeTo = String(to).replace(/[^a-z0-9@._-]/gi, '_');
           const cleanHdr = (v) => String(v ?? '').replace(/[\r\n]+/g, ' ').trim();
+          const crlf = (v) => String(v ?? '').replace(/\r?\n/g, '\r\n');
           const headers = [
             `From: ${cleanHdr(from)}`, `To: ${cleanHdr(to)}`, `Subject: ${cleanHdr(subject)}`,
             `Date: ${new Date().toUTCString()}`, 'MIME-Version: 1.0',
           ];
+          const textLines = [
+            'Content-Type: text/plain; charset=utf-8',
+            'Content-Transfer-Encoding: 8bit',
+            '',
+            crlf(text),
+          ];
+          const altLines = (altBoundary) => [
+            `--${altBoundary}`,
+            ...textLines,
+            `--${altBoundary}`,
+            'Content-Type: text/html; charset=utf-8',
+            'Content-Transfer-Encoding: 8bit',
+            '',
+            crlf(html),
+            `--${altBoundary}--`,
+          ];
           let eml;
-          if (cal) {
+          if (cal && html) {
+            const mixedBoundary = `----studio-os-mix-${crypto.randomBytes(12).toString('hex')}`;
+            const altBoundary = `----studio-os-alt-${crypto.randomBytes(12).toString('hex')}`;
+            eml = [
+              ...headers,
+              `Content-Type: multipart/mixed; boundary="${mixedBoundary}"`,
+              '',
+              `--${mixedBoundary}`,
+              `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+              '',
+              ...altLines(altBoundary),
+              `--${mixedBoundary}`,
+              `Content-Type: text/calendar; method=${cal.method}; charset=utf-8`,
+              `Content-Disposition: attachment; filename="${cal.filename}"`,
+              'Content-Transfer-Encoding: 8bit',
+              '',
+              cal.content.replace(/\r\n$/, ''),
+              `--${mixedBoundary}--`,
+              '',
+            ].join('\r\n');
+          } else if (cal) {
             const boundary = `----studio-os-${crypto.randomBytes(12).toString('hex')}`;
             eml = [
               ...headers,
               `Content-Type: multipart/mixed; boundary="${boundary}"`,
               '',
               `--${boundary}`,
-              'Content-Type: text/plain; charset=utf-8',
-              'Content-Transfer-Encoding: 8bit',
-              '',
-              String(text ?? '').replace(/\r?\n/g, '\r\n'),
+              ...textLines,
               `--${boundary}`,
               `Content-Type: text/calendar; method=${cal.method}; charset=utf-8`,
               `Content-Disposition: attachment; filename="${cal.filename}"`,
@@ -80,6 +115,15 @@ export function createMailer({ env = process.env, outboxDir } = {}) {
               '',
               cal.content.replace(/\r\n$/, ''),
               `--${boundary}--`,
+              '',
+            ].join('\r\n');
+          } else if (html) {
+            const altBoundary = `----studio-os-alt-${crypto.randomBytes(12).toString('hex')}`;
+            eml = [
+              ...headers,
+              `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+              '',
+              ...altLines(altBoundary),
               '',
             ].join('\r\n');
           } else {

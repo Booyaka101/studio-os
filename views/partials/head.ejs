@@ -7,13 +7,26 @@
   <link rel="stylesheet" href="/vendor/pico.min.css">
   <link rel="stylesheet" href="/css/custom.css">
   <link rel="manifest" href="/manifest.json">
-  <meta name="theme-color" content="#4f7cac">
+  <% const _brandColor = typeof brandColor !== 'undefined' ? brandColor : '#4f7cac'; %>
+  <% const _logoUrl = typeof logoUrl !== 'undefined' ? logoUrl : ''; %>
+  <meta name="theme-color" content="<%= _brandColor %>">
+  <style>:root { --brand-color: <%= _brandColor %>; --pico-primary: <%= _brandColor %>; --pico-primary-background: <%= _brandColor %>; --pico-primary-border: <%= _brandColor %>; }</style>
   <script src="/vendor/htmx.min.js" defer></script>
 </head>
 <body>
-<nav class="container">
+<nav class="container site-nav">
   <ul>
-    <li><strong><a href="/" class="brand"><%= settings.studio_name || 'Studio OS' %></a></strong></li>
+    <li>
+      <a href="/" class="brand">
+        <% if (_logoUrl) { %><img src="<%= _logoUrl %>" alt="" class="studio-logo"><% } %>
+        <span class="brand-copy">
+          <strong><%= settings.studio_name || 'Studio OS' %></strong>
+          <% if (settings.studio_tagline && ((typeof adminNav !== 'undefined' && adminNav === false) || !user)) { %>
+            <small class="studio-tagline"><%= settings.studio_tagline %></small>
+          <% } %>
+        </span>
+      </a>
+    </li>
   </ul>
   <ul>
     <li><a href="/">Schedule</a></li>

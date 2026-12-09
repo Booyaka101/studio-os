@@ -7,6 +7,7 @@ import { makeMagicToken } from '../services/auth.js';
 import { emails } from '../services/mailer.js';
 import { isEmail } from '../lib/email.js';
 import { buildBookingIcs } from '../lib/ics.js';
+import { withBrandedHtml } from '../lib/branding.js';
 
 function findOrCreateClient(db, name, email) {
   const cleanEmail = String(email || '').trim().toLowerCase();
@@ -99,12 +100,16 @@ export default function publicRoutes(services) {
       const magicUrl = `${baseUrl}/me?token=${token}`;
       const when = res.locals.fmtDt(inst.starts_at);
       const studio = getSetting(db, 'studio_name', 'the studio');
-      const tpl = result.waitlisted
+      const baseTpl = result.waitlisted
         ? emails.waitlisted({ studio, clientName: result.client.name, className: inst.class_name, when, magicUrl })
         : emails.bookingConfirmation({
             studio, clientName: result.client.name, className: inst.class_name, when,
             paidWith: result.booking.paid_with.replace(/_/g, ' '), magicUrl,
           });
+      const tpl = withBrandedHtml(db, baseTpl, {
+        ctaUrl: magicUrl,
+        ctaLabel: result.waitlisted ? 'Manage waitlist' : 'Manage booking',
+      });
       const ics = result.waitlisted
         ? undefined
         : buildBookingIcs({ booking: result.booking, instance: inst, client: result.client, studio, baseUrl, method: 'REQUEST' });
@@ -211,12 +216,17 @@ export default function publicRoutes(services) {
     }
     const magicUrl = `${services.baseUrl(req)}/me?token=${makeMagicToken(db, client.id)}`;
     const studio = getSetting(db, 'studio_name', 'the studio');
+    const tpl = withBrandedHtml(
+      db,
+      emails.magicLink({ studio, clientName: client.name, magicUrl }),
+      { ctaUrl: magicUrl, ctaLabel: 'View my bookings' },
+    );
     if (mailer.smtpConfigured) {
-      mailer.send({ to: email, ...emails.magicLink({ studio, clientName: client.name, magicUrl }) });
+      mailer.send({ to: email, ...tpl });
       return res.render('public/magic_request', { title: 'My bookings', sent: true, magicUrl: null, error: null });
     }
     // SMTP off: surface the link on screen (spec: testable without SMTP).
-    mailer.send({ to: email, ...emails.magicLink({ studio, clientName: client.name, magicUrl }) });
+    mailer.send({ to: email, ...tpl });
     res.render('public/magic_request', { title: 'My bookings', sent: true, magicUrl, error: null });
   });
 

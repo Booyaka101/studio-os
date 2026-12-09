@@ -5,6 +5,7 @@ import { makeMagicToken } from './auth.js';
 import { emails } from './mailer.js';
 import { buildBookingIcs, instanceFromBookingRow } from '../lib/ics.js';
 import { localDateStr, addDays, formatInTz, resolveNow } from '../lib/time.js';
+import { withBrandedHtml } from '../lib/branding.js';
 
 async function trySend(mailer, payload) {
   try {
@@ -85,9 +86,14 @@ export async function runReminders(db, { mailer, baseUrl = '', now } = {}) {
         now: nowDate,
       });
 
+      const tpl = withBrandedHtml(
+        db,
+        emails.classReminder({ studio, clientName: row.client_name, className: row.class_name, when, magicUrl }),
+        { ctaUrl: magicUrl, ctaLabel: magicUrl ? 'Manage booking' : '' },
+      );
       const sent = await trySend(mailer, {
         to: row.client_email,
-        ...emails.classReminder({ studio, clientName: row.client_name, className: row.class_name, when, magicUrl }),
+        ...tpl,
         ics,
       });
       if (sent) {
@@ -119,9 +125,9 @@ export async function runReminders(db, { mailer, baseUrl = '', now } = {}) {
 
     for (const p of passes) {
       const magicUrl = magicUrlFor(p.client_id);
-      const sent = await trySend(mailer, {
-        to: p.client_email,
-        ...emails.passExpiring({
+      const tpl = withBrandedHtml(
+        db,
+        emails.passExpiring({
           studio,
           clientName: p.client_name,
           passName: p.name,
@@ -129,6 +135,11 @@ export async function runReminders(db, { mailer, baseUrl = '', now } = {}) {
           expiresOn: p.expires_on,
           magicUrl,
         }),
+        { ctaUrl: magicUrl, ctaLabel: magicUrl ? 'View passes & book' : '' },
+      );
+      const sent = await trySend(mailer, {
+        to: p.client_email,
+        ...tpl,
       });
       if (sent) {
         insertLog.run('pass_expiry', p.id, p.expires_on, nowIso);
