@@ -28,9 +28,9 @@
           <td><%= sr.requested_by_name %></td>
           <td><%= sr.note || '-' %></td>
           <td>
-            <form method="post" action="/admin/subs/<%= sr.id %>/assign" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
-              <select name="instructor_id" required class="slim-select" aria-label="Assign instructor">
-                <option value="">Assign instructor...</option>
+            <form method="post" action="/admin/subs/<%= sr.id %>/assign" class="inline-form" style="display:inline-flex;align-items:center;gap:0.4rem;flex-wrap:wrap;"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <select name="instructor_id" required class="slim-select" aria-label="Assign instructor" style="min-width:11rem;">
+                <option value="">Select instructor...</option>
                 <% for (const inst of instructors) { %>
                   <% if (inst.id !== sr.requested_by_instructor_id) { %>
                     <option value="<%= inst.id %>"><%= inst.name %></option>

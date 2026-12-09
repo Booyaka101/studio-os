@@ -125,7 +125,7 @@ db.transaction(() => {
   const now = new Date().toISOString();
   const alice = insClient.run('Alice Chan', 'alice.chan@example.com', '+852 9123 0001', now, 'VIP', 'REF-DEMO01', null, 1).lastInsertRowid;
   const ben = insClient.run('Ben Kwok', 'ben.kwok@example.com', '+852 9123 0002', now, '', null, alice, 0).lastInsertRowid;
-  const carmen = insClient.run('Carmen Ho', 'carmen.ho@example.com', '+852 9123 0003', now, 'Prenatal', null, null, 0).lastInsertRowid;
+  const carmen = insClient.run('Carmen Ho', 'carmen.ho@example.com', '+852 9123 0003', now, 'Evening', null, null, 0).lastInsertRowid;
   const dev = insClient.run('Dev Patel', 'dev.patel@example.com', '+852 9123 0004', null, 'Injury: left knee', null, null, 0).lastInsertRowid; // no waiver yet
 
   db.prepare(
@@ -230,10 +230,94 @@ db.transaction(() => {
   const oldInst2 = insPastInst.run(pilates, priya, older2, 55, 10, null, wanChaiLoc).lastInsertRowid;
   insAttended.run(oldInst1, dev, null, older1);
   insAttended.run(oldInst2, dev, null, older2);
+
+  // --- Wave 3: 1:1 appointments & instructor availability ---------------
+  const insApptType = db.prepare(
+    'INSERT INTO appointment_types (name, description, duration_min, price_cents, buffer_min, color, active) VALUES (?, ?, ?, ?, ?, ?, 1)'
+  );
+  const privReformer = insApptType.run(
+    'Private Reformer 1:1',
+    'Personalized 60-minute reformer assessment and tailored programming.',
+    60,
+    95000,
+    15,
+    '#2d6a4f',
+  ).lastInsertRowid;
+  insApptType.run(
+    'Sports Mobility Assessment',
+    '45-minute joint mobility screen and recovery plan.',
+    45,
+    65000,
+    15,
+    '#e07a5f',
+  );
+  const insAvail = db.prepare(
+    'INSERT INTO instructor_availability (instructor_id, location_id, weekday, start_time, end_time, active) VALUES (?, ?, ?, ?, ?, 1)'
+  );
+  // Priya Mon/Wed/Fri mornings at Central Flagship; Carlos Tue/Thu afternoons at Wan Chai Loft
+  insAvail.run(priya, centralLoc, 1, '09:00', '12:00');
+  insAvail.run(priya, centralLoc, 3, '09:00', '12:00');
+  insAvail.run(priya, centralLoc, 5, '09:00', '12:00');
+  insAvail.run(carlos, wanChaiLoc, 2, '14:00', '17:00');
+  insAvail.run(carlos, wanChaiLoc, 4, '14:00', '17:00');
+  const apptStart = futureIso(3, 2, 0);
+  const apptEnd = futureIso(3, 3, 0);
+  db.prepare(
+    `INSERT INTO appointments (appointment_type_id, instructor_id, location_id, client_id, starts_at, ends_at, status, payment_status, amount_cents, notes)
+     VALUES (?, ?, ?, ?, ?, ?, 'booked', 'paid', 95000, 'Focus on shoulder stability')`
+  ).run(privReformer, priya, centralLoc, alice, apptStart, apptEnd);
+
+  // --- Wave 3: retail POS products & historical sales -------------------
+  const insRetail = db.prepare(
+    'INSERT INTO retail_products (sku, name, category, price_cents, stock_qty, low_stock_threshold, active) VALUES (?, ?, ?, ?, ?, ?, 1)'
+  );
+  const prodSocks = insRetail.run('GRIP-SOCKS-M', 'Grip Socks (M)', 'Apparel', 14000, 12, 3).lastInsertRowid;
+  const prodMat = insRetail.run('CORK-MAT', 'Cork Yoga Mat', 'Equipment', 58000, 6, 3).lastInsertRowid;
+  insRetail.run('STUDIO-TOTE', 'Canvas Studio Tote', 'Bags', 22000, 2, 3); // low stock alert!
+  const prodWater = insRetail.run('ELECTRO-500', 'Electrolyte Water 500ml', 'Drinks', 3500, 24, 5).lastInsertRowid;
+  insRetail.run('BAND-SET', 'Resistance Band Set', 'Equipment', 19000, 8, 3);
+
+  const insSale = db.prepare(
+    "INSERT INTO retail_sales (client_id, total_cents, currency, method, staff_email, notes, status, created_at) VALUES (?, ?, 'HKD', ?, 'owner@example.com', ?, 'paid', ?)"
+  );
+  const insSaleItem = db.prepare(
+    'INSERT INTO retail_sale_items (sale_id, product_id, product_name, qty, unit_price_cents, line_total_cents) VALUES (?, ?, ?, ?, ?, ?)'
+  );
+  const sale1Time = daysAgo(2);
+  const sale1 = insSale.run(alice, 72000, 'card', 'Starter bundle', sale1Time).lastInsertRowid;
+  insSaleItem.run(sale1, prodSocks, 'Grip Socks (M)', 1, 14000, 14000);
+  insSaleItem.run(sale1, prodMat, 'Cork Yoga Mat', 1, 58000, 58000);
+
+  const sale2Time = daysAgo(1);
+  const sale2 = insSale.run(ben, 7000, 'cash', 'Post-class hydration', sale2Time).lastInsertRowid;
+  insSaleItem.run(sale2, prodWater, 'Electrolyte Water 500ml', 2, 3500, 7000);
+
+  // --- Wave 3: broadcast campaigns & client intake safety profiles ------
+  db.prepare(
+    `INSERT INTO campaigns (subject, body_markdown, sms_text, channel, segment, segment_value, recipient_count, sent_count, status, created_by, sent_at)
+     VALUES ('December Studio Newsletter', 'Hi {{first_name}}, winter workshops and 1:1 reformer spots are now open at **{{studio_name}}**.', '', 'email', 'all', '', 4, 4, 'sent', 'owner@example.com', ?)`
+  ).run(daysAgo(4));
+
+  const insIntake = db.prepare(
+    `INSERT INTO client_intake (client_id, emergency_contact_name, emergency_contact_phone, injuries_notes, experience_level, goals, prenatal_postnatal)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  );
+  insIntake.run(alice, 'David Chan', '+852 9888 1234', '', 'intermediate', 'Build core stability and handstand balance', 0);
+  insIntake.run(carmen, 'Marcus Ho', '+852 9777 5678', '', 'intermediate', 'Maintain pelvic floor strength through second trimester', 1);
+  insIntake.run(dev, '', '', 'Left knee meniscus recovery - avoid deep weighted flexion', 'beginner', 'Gentle mobility and low-impact flow', 0);
 })();
 
 // Materialize the schedule, then drop two demo bookings on the nearest classes.
 const created = generateInstances(db);
+const meiId = db.prepare("SELECT id FROM instructors WHERE name = 'Mei Ling'").get().id;
+const meiUpcoming = db.prepare(
+  "SELECT id FROM class_instances WHERE instructor_id = ? AND status = 'scheduled' AND starts_at > ? ORDER BY starts_at LIMIT 1"
+).get(meiId, new Date().toISOString());
+if (meiUpcoming) {
+  db.prepare(
+    "INSERT INTO sub_requests (class_instance_id, requested_by_instructor_id, note, status) VALUES (?, ?, 'Out of town for teacher training', 'open')"
+  ).run(meiUpcoming.id, meiId);
+}
 const upcoming = db.prepare(
   "SELECT id, spot_layout_id FROM class_instances WHERE status = 'scheduled' AND starts_at > ? ORDER BY starts_at LIMIT 3"
 ).all(new Date().toISOString());
@@ -251,6 +335,8 @@ console.log(`Seeded demo studio "Harbour Movement Studio":
   2 locations (Central Flagship, Wan Chai Loft), 3 instructors (with pay rates)
   1 spot layout (Reformer 2x5), 5 class types, 11 weekly rules -> ${created} class instances
   2 workshops (Handstand Intensive, Sunday Sound Bath), 1 active gift card (GC-DEMO-2026-YOGA)
+  2 appointment types (1 booked 1:1 session), 5 retail POS SKUs (1 low stock, 2 sales)
+  1 sent broadcast campaign, 1 open sub request, 3 client health intake profiles
   4 pack products (incl. Intro Pack), 2 membership plans, 1 promo code (WELCOME15)
   4 clients (with tags, referral REF-DEMO01, 2 passes, 1 unlimited membership), ${bookings} upcoming bookings
 

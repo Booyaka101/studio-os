@@ -5,7 +5,7 @@
   <article>
     <header><strong>Send broadcast campaign</strong></header>
     <form method="post" action="/admin/campaigns/send"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <div class="grid">
+      <div class="grid" style="align-items: end;">
         <label>Audience segment
           <select name="segment" id="campaign-segment">
             <option value="all">All clients</option>
@@ -16,8 +16,8 @@
             <option value="no_waiver">Missing signed waiver</option>
           </select>
         </label>
-        <label>Segment detail (tag or days)
-          <input type="text" name="segment_value" id="campaign-segment-value" list="campaign-tags-list" placeholder="e.g. Prenatal or 21">
+        <label>Tag or days
+          <input type="text" name="segment_value" id="campaign-segment-value" list="campaign-tags-list" placeholder="e.g. Evening or 21">
           <datalist id="campaign-tags-list">
             <% for (const t of allTags) { %>
               <option value="<%= t %>"></option>

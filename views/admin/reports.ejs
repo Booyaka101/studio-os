@@ -30,7 +30,7 @@
     <tbody>
     <% for (const cr of consolidatedRevenue) { %>
       <tr>
-        <td><%= cr.month %></td>
+        <td class="tabular-nums" style="white-space: nowrap;"><%= cr.month %></td>
         <td><strong><%= fmtMoney(cr.totalCents) %></strong></td>
         <td><%= fmtMoney(cr.classesCents) %></td>
         <td><%= fmtMoney(cr.workshopsCents) %></td>
