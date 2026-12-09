@@ -4,20 +4,17 @@ import { verifyMagicToken } from '../services/auth.js';
 import { cancelBooking, BookingError } from '../services/booking.js';
 import { getSetting, audit } from '../db/index.js';
 import { notifyPromoted, notifyCancelled } from '../services/notify.js';
-import { buildBookingIcs, buildCalendarFeedIcs } from '../lib/ics.js';
+import { buildBookingIcs, buildCalendarFeedIcs, instanceFromBookingRow } from '../lib/ics.js';
+import { resolveNow } from '../lib/time.js';
 
 export default function meRoutes(services) {
   const { db } = services;
   const r = Router();
 
-  function currentNow() {
-    const raw = services.now ? services.now() : Date.now();
-    return raw instanceof Date ? raw : new Date(raw);
-  }
-
   function requireClient(req, res, { plain401 = false } = {}) {
+    res.setHeader('Cache-Control', 'private, no-store');
     const token = req.query.token || (req.body && req.body.token);
-    const clientId = verifyMagicToken(db, token, { now: currentNow().getTime() });
+    const clientId = verifyMagicToken(db, token, { now: resolveNow(services.now).getTime() });
     if (!clientId) {
       if (plain401) {
         res.status(401).type('text/plain').send('Unauthorized');
@@ -47,7 +44,7 @@ export default function meRoutes(services) {
     const auth = requireClient(req, res);
     if (!auth) return;
     const { client, token } = auth;
-    const nowIso = currentNow().toISOString();
+    const nowIso = resolveNow(services.now).toISOString();
     const bookings = db.prepare(
       `SELECT b.*, ci.starts_at, ci.status AS instance_status, ct.name AS class_name,
               i.name AS instructor_name
@@ -77,7 +74,7 @@ export default function meRoutes(services) {
     const auth = requireClient(req, res, { plain401: true });
     if (!auth) return;
     const { client } = auth;
-    const nowDate = currentNow();
+    const nowDate = resolveNow(services.now);
     const nowMs = nowDate.getTime();
     const sqlFloor = new Date(nowMs - 2000).toISOString().replace(/\.\d{3}Z$/, 'Z');
     const rows = db.prepare(
@@ -107,6 +104,10 @@ export default function meRoutes(services) {
     const auth = requireClient(req, res, { plain401: true });
     if (!auth) return;
     const { client } = auth;
+    const bookingId = Number(req.params.bookingId);
+    if (!Number.isInteger(bookingId) || bookingId <= 0) {
+      return res.status(404).type('text/plain').send('Booking not found.');
+    }
     const row = db.prepare(
       `SELECT b.*, ci.starts_at, ci.duration_min, ci.status AS instance_status, ci.notes,
               ct.name AS class_name, i.name AS instructor_name
@@ -115,7 +116,7 @@ export default function meRoutes(services) {
        JOIN class_types ct ON ct.id = ci.class_type_id
        LEFT JOIN instructors i ON i.id = ci.instructor_id
        WHERE b.id = ?`
-    ).get(req.params.bookingId);
+    ).get(bookingId);
     if (!row || row.client_id !== client.id || row.status === 'waitlist') {
       return res.status(404).type('text/plain').send('Booking not found.');
     }
@@ -123,20 +124,12 @@ export default function meRoutes(services) {
     const method = (row.status === 'cancelled' || row.instance_status === 'cancelled') ? 'CANCEL' : 'REQUEST';
     const cal = buildBookingIcs({
       booking: row,
-      instance: {
-        id: row.class_instance_id,
-        starts_at: row.starts_at,
-        duration_min: row.duration_min,
-        class_name: row.class_name,
-        instructor_name: row.instructor_name,
-        notes: row.notes,
-        status: row.instance_status,
-      },
+      instance: instanceFromBookingRow(row),
       client,
       studio,
       baseUrl: services.baseUrl(req),
       method,
-      now: currentNow(),
+      now: resolveNow(services.now),
     });
     res.setHeader('Content-Disposition', `attachment; filename="${cal.filename}"`);
     res.type('text/calendar; charset=utf-8').send(cal.content);

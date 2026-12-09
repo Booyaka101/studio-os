@@ -17,18 +17,32 @@ export function formatIcsUtc(dateOrIso) {
   return dt.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
 }
 
-/** Escape text values per RFC 5545 Section 3.3.11. */
+/** Escape text values per RFC 5545 Section 3.3.11 and strip disallowed control chars. */
 export function escapeIcsText(value) {
   return String(value ?? '')
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
     .replace(/\\/g, '\\\\')
     .replace(/\r\n|\r|\n/g, '\\n')
     .replace(/,/g, '\\,')
     .replace(/;/g, '\\;');
 }
 
-/** Strip CR/LF and quotes from parameter values so they stay valid RFC 5545. */
+/** Strip CR/LF, quotes, and control chars from parameter values so they stay valid RFC 5545. */
 function cleanParam(value) {
-  return String(value ?? '').replace(/[\r\n"]+/g, ' ').trim();
+  return String(value ?? '').replace(/[\x00-\x1F\x7F"]+/g, ' ').trim();
+}
+
+/** Map a joined booking + class_instance query row into an instance shape for ICS builders. */
+export function instanceFromBookingRow(row) {
+  return {
+    id: row.class_instance_id,
+    starts_at: row.starts_at,
+    duration_min: row.duration_min,
+    class_name: row.class_name,
+    instructor_name: row.instructor_name,
+    notes: row.notes,
+    status: row.instance_status || 'scheduled',
+  };
 }
 
 /**
@@ -88,7 +102,7 @@ function buildVEventLines({
     || booking?.status === 'cancelled'
     || instance?.status === 'cancelled';
   const startMs = new Date(instance.starts_at).getTime();
-  const durationMin = Number(instance.duration_min) || 60;
+  const durationMin = Number(instance.duration_min) > 0 ? Number(instance.duration_min) : 60;
   const endDate = new Date(startMs + durationMin * 60000);
   const stamp = formatIcsUtc(now || new Date());
   const seq = bookingSequence(booking, { cancelled, now });
@@ -168,15 +182,7 @@ export function buildCalendarFeedIcs({
   const hostname = hostnameFromUrl(baseUrl);
   const events = rows.map((row) => buildVEventLines({
     booking: row,
-    instance: {
-      id: row.class_instance_id,
-      starts_at: row.starts_at,
-      duration_min: row.duration_min,
-      class_name: row.class_name,
-      instructor_name: row.instructor_name,
-      notes: row.notes,
-      status: row.instance_status || 'scheduled',
-    },
+    instance: instanceFromBookingRow(row),
     client,
     studio,
     hostname,

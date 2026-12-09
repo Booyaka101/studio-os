@@ -56,8 +56,9 @@ export function createMailer({ env = process.env, outboxDir } = {}) {
           fs.mkdirSync(outbox, { recursive: true });
           const stamp = new Date().toISOString().replace(/[:.]/g, '-');
           const safeTo = String(to).replace(/[^a-z0-9@._-]/gi, '_');
+          const cleanHdr = (v) => String(v ?? '').replace(/[\r\n]+/g, ' ').trim();
           const headers = [
-            `From: ${from}`, `To: ${to}`, `Subject: ${subject}`,
+            `From: ${cleanHdr(from)}`, `To: ${cleanHdr(to)}`, `Subject: ${cleanHdr(subject)}`,
             `Date: ${new Date().toUTCString()}`, 'MIME-Version: 1.0',
           ];
           let eml;

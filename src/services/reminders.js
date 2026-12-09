@@ -3,14 +3,8 @@
 import { getSetting, audit } from '../db/index.js';
 import { makeMagicToken } from './auth.js';
 import { emails } from './mailer.js';
-import { buildBookingIcs } from '../lib/ics.js';
-import { localDateStr, addDays, formatInTz } from '../lib/time.js';
-
-function resolveNow(now) {
-  const raw = typeof now === 'function' ? now() : now;
-  if (raw === undefined || raw === null) return new Date();
-  return raw instanceof Date ? raw : new Date(raw);
-}
+import { buildBookingIcs, instanceFromBookingRow } from '../lib/ics.js';
+import { localDateStr, addDays, formatInTz, resolveNow } from '../lib/time.js';
 
 async function trySend(mailer, payload) {
   try {
@@ -83,15 +77,7 @@ export async function runReminders(db, { mailer, baseUrl = '', now } = {}) {
       const when = formatInTz(tz, row.starts_at);
       const ics = buildBookingIcs({
         booking: row,
-        instance: {
-          id: row.class_instance_id,
-          starts_at: row.starts_at,
-          duration_min: row.duration_min,
-          class_name: row.class_name,
-          instructor_name: row.instructor_name,
-          notes: row.notes,
-          status: row.instance_status,
-        },
+        instance: instanceFromBookingRow(row),
         client: { id: row.client_id, name: row.client_name, email: row.client_email },
         studio,
         baseUrl: cleanBase,
@@ -156,4 +142,25 @@ export async function runReminders(db, { mailer, baseUrl = '', now } = {}) {
   }
 
   return { classReminders, passReminders };
+}
+
+/** Run reminders immediately when setup is complete and on a recurring unref'd interval. */
+export function startReminderScheduler(db, { mailer, baseUrl = '', intervalMs = 3600000, now } = {}) {
+  let running = false;
+  const tick = () => {
+    if (running || getSetting(db, 'setup_complete', '0') !== '1') return;
+    running = true;
+    runReminders(db, { mailer, baseUrl, now })
+      .then(({ classReminders, passReminders }) => {
+        if (classReminders || passReminders) {
+          console.log(`[reminders] sent ${classReminders} class, ${passReminders} pass reminder(s)`);
+        }
+      })
+      .catch((err) => console.error('[reminders] failed:', err.message))
+      .finally(() => { running = false; });
+  };
+  tick();
+  const timer = setInterval(tick, intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
 }

@@ -26,10 +26,10 @@ to `0` under Admin -> Settings to disable that reminder class.
   `src/services/reminders.js`, scheduled in `src/server.js`) for upcoming
   confirmed classes and expiring class packs, deduplicated in `reminder_log`
   and respecting client opt-out and Admin -> Settings controls.
-- Tests: 190 -> 198, covering schema v6, RFC 5545 folding/escaping, outbox MIME
+- Tests: 190 -> 199, covering schema v6, RFC 5545 folding/escaping, outbox MIME
   and SMTP `icalEvent`, booking/waitlist/cancellation `.ics` flows, `/me`
-  feed and preferences, reminder deduplication, opt-out, and `"0"` disable
-  settings.
+  feed and preferences, reminder deduplication, DST/timezone boundaries,
+  opt-out, and `"0"` disable settings.
 
 ## 0.7.1 - 2026-11-17
 

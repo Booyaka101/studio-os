@@ -10,7 +10,7 @@ import { openDb, getSetting, setSetting } from '../src/db/index.js';
 import { createMailer } from '../src/services/mailer.js';
 import { createUser, makeMagicToken } from '../src/services/auth.js';
 import { book, cancelBooking } from '../src/services/booking.js';
-import { runReminders } from '../src/services/reminders.js';
+import { runReminders, startReminderScheduler } from '../src/services/reminders.js';
 import {
   buildBookingIcs, escapeIcsText, foldIcsLine, bookingSequence,
 } from '../src/lib/ics.js';
@@ -311,6 +311,7 @@ test('/me/calendar.ics, /me/booking/:id.ics, and /me/preferences auth, feed filt
   // Feed returns 200 text/calendar with ONLY c1's upcoming booked scheduled class
   const feed = await request(app).get(`/me/calendar.ics?token=${encodeURIComponent(token1)}`);
   assert.equal(feed.status, 200);
+  assert.equal(feed.headers['cache-control'], 'private, no-store');
   assert.match(feed.headers['content-type'], /^text\/calendar; charset=utf-8/i);
   const unfoldedFeed = unfoldIcs(feed.text);
   assert.match(unfoldedFeed, /^METHOD:REQUEST$/m);
@@ -323,8 +324,12 @@ test('/me/calendar.ics, /me/booking/:id.ics, and /me/preferences auth, feed filt
   // Single booking .ics
   const single = await request(app).get(`/me/booking/${bFuture.id}.ics?token=${encodeURIComponent(token1)}`);
   assert.equal(single.status, 200);
+  assert.equal(single.headers['cache-control'], 'private, no-store');
   assert.match(single.headers['content-type'], /^text\/calendar; charset=utf-8/i);
   assert.match(unfoldIcs(single.text), new RegExp(`UID:studio-os-booking-${futureInst}-${c1}@`));
+
+  // Invalid booking id returns 404
+  assert.equal((await request(app).get(`/me/booking/not-a-number.ics?token=${encodeURIComponent(token1)}`)).status, 404);
 
   // Cancelled single booking returns METHOD:CANCEL, waitlisted or other client returns 404
   const cancelledSingle = await request(app).get(`/me/booking/${bCancelled.id}.ics?token=${encodeURIComponent(token1)}`);
@@ -337,6 +342,7 @@ test('/me/calendar.ics, /me/booking/:id.ics, and /me/preferences auth, feed filt
   const agent = request.agent(app);
   const mePage = await agent.get(`/me?token=${encodeURIComponent(token1)}`);
   assert.equal(mePage.status, 200);
+  assert.equal(mePage.headers['cache-control'], 'private, no-store');
   assert.match(mePage.text, new RegExp(`/me/booking/${bFuture.id}\\.ics\\?token=`));
   assert.match(mePage.text, /\/me\/calendar\.ics\?token=/);
 
@@ -383,6 +389,12 @@ test('runReminders: pre-class + pass-expiry reminders, deduplication, failure re
   makePass(db, cIn, { name: 'No Expiry Pack', remaining: 5, expiresOn: null });
   makePass(db, cIn, { name: 'Already Expired', remaining: 2, expiresOn: '2026-05-31' });
   makePass(db, cOut, { name: 'Opt Out Pack', remaining: 2, expiresOn: '2026-06-04' });
+
+  // Throwing mailer must NOT write reminder_log either
+  const throwingMailer = { async send() { throw new Error('boom'); } };
+  const throwRes = await runReminders(db, { mailer: throwingMailer, baseUrl: 'https://studio.test', now: nowMs });
+  assert.deepEqual(throwRes, { classReminders: 0, passReminders: 0 });
+  assert.equal(db.prepare('SELECT COUNT(*) c FROM reminder_log').get().c, 0);
 
   // Failed send must NOT write reminder_log so next tick retries
   const failingMailer = { async send() { return false; } };
@@ -436,6 +448,35 @@ test('runReminders: pre-class + pass-expiry reminders, deduplication, failure re
 
   const disabledRes = await runReminders(db, { mailer, baseUrl: 'https://studio.test', now: nowMs });
   assert.deepEqual(disabledRes, { classReminders: 0, passReminders: 0 });
+});
+
+test('runReminders respects studio-local timezone across DST spring-forward and startReminderScheduler stops cleanly', async () => {
+  // America/New_York springs forward on 2026-03-08 at 02:00 EST -> 03:00 EDT (23-hour local day)
+  // At 2026-03-08T04:00:00Z it is 2026-03-07 23:00 EST in New York (still March 7 local!).
+  const db = testDb({ timezone: 'America/New_York', reminder_hours_before: '24', pass_expiry_notice_days: '1' });
+  const nowIso = '2026-03-08T04:00:00Z';
+  const nowMs = Date.parse(nowIso);
+  const clientId = makeClient(db, { name: 'NY Client', email: 'ny@test.hk' });
+  const typeId = makeClassType(db, { name: 'Spring Flow', capacity: 5 });
+
+  // Class 23.5h later (across DST jump) is still within 24 elapsed hours
+  const instId = makeInstance(db, typeId, { hoursFromNow: 23.5, now: nowMs });
+  book(db, clientId, instId, { now: nowIso });
+
+  // Studio-local today is 2026-03-07; horizon (+1 day) is 2026-03-08 (2026-03-09 is outside).
+  makePass(db, clientId, { name: 'Due Tomorrow NY', remaining: 2, expiresOn: '2026-03-08' });
+  makePass(db, clientId, { name: 'Too Far NY', remaining: 2, expiresOn: '2026-03-09' });
+
+  const sent = [];
+  const mailer = { async send(m) { sent.push(m); return true; } };
+  const stop = startReminderScheduler(db, { mailer, baseUrl: 'https://studio.test', intervalMs: 60000, now: nowMs });
+  await new Promise((r) => setTimeout(r, 30));
+  stop();
+
+  assert.equal(sent.length, 2);
+  assert.ok(sent.some((m) => /Reminder: Spring Flow/.test(m.subject)));
+  assert.ok(sent.some((m) => /Expiring soon: Due Tomorrow NY/.test(m.subject)));
+  assert.ok(!sent.some((m) => /Too Far NY/.test(m.subject)));
 });
 
 test('admin settings persists reminder_hours_before and pass_expiry_notice_days including "0"', async () => {
