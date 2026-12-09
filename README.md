@@ -8,20 +8,41 @@ Stripe account. Studio OS never touches the money — no processing markup, no
 per-booking fees, no contracts. Run it in one Docker container or with plain
 Node on a $5 VPS or a spare machine at the studio.
 
-- Public schedule + booking with waiver capture, clients need no passwords
-  (signed magic links for self-service cancellation, personal `.ics` calendar
-  downloads/feeds, and email reminder preferences)
-- Class packs (credits), memberships (unlimited or N/month), drop-ins
-- Atomic capacity, FIFO waitlist with auto-promotion, cancellation-window policy
-- Admin: rosters + check-in, clients, manual sales, revenue/attendance reports + CSV,
-  one-click SQLite backup
+- Public schedule + booking with 14-day date strip, location & instructor filters,
+  studio branding, embeddable widgets (`/embed/schedule`, `/embed/buy`), and
+  waiver capture; clients need no passwords (signed magic links for
+  self-service cancellation, personal `.ics` calendar downloads/feeds, email
+  and SMS reminder preferences, digital health intake `/me/intake`, fee
+  payment, and Stripe Billing Portal)
+- Class packs (credits, intro offers), memberships (unlimited or N/month),
+  drop-ins, promo codes (`/admin/promos`), and digital gift cards (`/gift-cards`)
+- Workshops & special events (`/workshops`) with capacity, FIFO waitlist, and
+  `.ics` invites
+- 1:1 private appointments (`/appointments`) with instructor availability,
+  buffer windows, and class/appointment collision prevention
+- Interactive floorplan / spot picker layouts (`/admin/spots`) and
+  multi-location support (`/admin/locations`) with per-location timezones
+- Atomic capacity, FIFO waitlist with auto-promotion, cancellation-window
+  policy, and automated late-cancel / no-show fees
+- Admin: studio command dashboard, rosters + one-tap check-in kiosk
+  (`/admin/kiosk`), Client 360 timelines, tags, referrals, GDPR JSON export
+  (`/admin/clients/:id/export.json`), retail POS (`/admin/pos`) with inventory
+  and sales CSV, broadcast campaigns & lifecycle automations
+  (`/admin/campaigns`), substitute request board (`/admin/subs`), instructor
+  pay rates + SVG analytics/payout/retention reports + CSV, one-click SQLite
+  backup
 - Instructor logins: per-class assignments, a scoped schedule + roster portal
-  with attendee check-in, zero admin access
+  with attendee check-in, health intake safety alerts, and an open sub request
+  board, zero admin access
 - Mindbody CSV importer (clients + pricing options), idempotent and dry-runnable
-- Stripe Checkout for packs and membership subscriptions (optional), SMTP email
-  (optional — without it, emails land in `data/outbox/` and links show on screen)
-- Everything server-rendered (EJS + HTMX + Pico.css, all vendored — no CDN, no
-  build step, works offline), SQLite in one file, PWA manifest + service worker
+- Stripe Checkout for packs, memberships, drop-ins, workshops, 1:1
+  appointments, gift cards, and fees, plus Stripe Billing Portal (optional);
+  branded HTML + `.ics` SMTP email (optional - without it, emails land in
+  `data/outbox/` and links show on screen) and optional Twilio SMS reminders
+  (`data/outbox/sms_*.txt` when unconfigured)
+- Everything server-rendered (EJS + HTMX + Pico.css, all vendored - no CDN, no
+  build step, works offline), SQLite in one file, dynamic PWA manifest +
+  service worker
 
 ## 5-minute quickstart
 
@@ -63,8 +84,8 @@ required — with zero config the app runs fully offline.
 Want to look around with data first?
 
 ```sh
-npm run seed   # demo studio: classes, weekly schedule, clients, passes
-npm start      # admin login: owner@example.com / studio-demo
+npm run seed   # demo studio: locations, spot layout, classes, workshops, 1:1s, POS, promos, gift card, clients
+npm start      # admin login: owner@example.com / studio-demo | instructor: mei@example.com / studio-demo
 ```
 
 ### First-run walkthrough
@@ -128,13 +149,13 @@ and ISO; money accepts `$1,500.00`-style strings.
 ## Stripe setup (optional, bring-your-own account)
 
 Without Stripe, every purchase flow falls back to "pay at studio / FPS" and you
-activate purchases manually from the client profile — fully usable cash-only.
+activate purchases manually from the client profile - fully usable cash-only.
 
 1. Create a [Stripe](https://stripe.com) account (test mode is fine to start).
 2. Set env vars (`.env` or compose environment):
-   - `STRIPE_SECRET_KEY` — Developers → API keys
+   - `STRIPE_SECRET_KEY` - Developers -> API keys
    - `STRIPE_PUBLISHABLE_KEY`
-   - `STRIPE_WEBHOOK_SECRET` — see step 3
+   - `STRIPE_WEBHOOK_SECRET` - see step 3
 3. Add a webhook endpoint in Stripe: `https://your-domain/webhooks/stripe`,
    events `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
    `invoice.paid`, `customer.subscription.updated` and
@@ -146,14 +167,19 @@ activate purchases manually from the client profile — fully usable cash-only.
    Copy the signing secret into `STRIPE_WEBHOOK_SECRET`.
    (Local testing: `stripe listen --forward-to localhost:3000/webhooks/stripe`.)
    The webhook secret is not optional: online payment stays off until it is
-   set, because the webhook is what turns a payment into a pass. Admin →
-   Settings tells you which half is missing.
-4. **Class packs** sell immediately via Checkout (price taken from the product;
-   optionally paste a Stripe Price ID on the product for Stripe-side pricing).
-5. **Memberships** are Stripe subscriptions: create a recurring Price in Stripe,
-   paste its `price_...` id into the plan in Admin → Products.
+   set, because the webhook is what fulfils online payments. Admin -> Settings
+   tells you which half is missing.
+4. **Online Checkout flows**: once configured, Stripe Checkout handles **class
+   packs**, **memberships** (recurring Price `price_...` set on the plan in
+   Admin -> Products), **drop-in bookings**, **workshops**, **1:1
+   appointments**, **digital gift cards**, and **late-cancel / no-show fees**,
+   with optional **promo codes** and **gift card balance** applied at checkout.
+5. **Stripe Billing Portal**: clients with a Stripe customer ID can open the
+   self-service Billing Portal from `/me` (`POST /me/billing-portal`) to manage
+   cards and subscriptions. Enable the Customer Portal in your Stripe Dashboard
+   before using this button.
 
-Fulfillment is idempotent (keyed on the Checkout session id) — Stripe's webhook
+Fulfillment is idempotent (keyed on the Checkout session id) - Stripe's webhook
 retries can't double-credit. Card data never touches your server; clients pay on
 Stripe-hosted Checkout. Set `BASE_URL` so success/cancel redirects and emailed
 links use your public domain.
@@ -162,17 +188,51 @@ links use your public domain.
 
 Set `SMTP_HOST` (+ `SMTP_PORT`/`SMTP_USER`/`SMTP_PASS`/`SMTP_FROM`) to send
 booking confirmations, cancellation notices, waitlist promotions, automated
-class and expiring-pass reminders, and magic links. Without SMTP, every email
-is written to `data/outbox/` as a `.eml` file and magic links are shown directly
-in the UI, so everything remains testable offline.
+class and expiring-pass reminders, gift card deliveries, broadcast campaigns,
+and magic links. Without SMTP, every email is written to `data/outbox/` as a
+`.eml` file and magic links are shown directly in the UI, so everything remains
+testable offline.
 
-Confirmed booking confirmations, waitlist promotions, and cancellations include
-RFC 5545 `.ics` calendar invites/cancellations (`multipart/mixed` MIME in
-`data/outbox/` and `icalEvent` over SMTP). Clients can also download individual
-`.ics` files, copy their personal `GET /me/calendar.ics?token=...` feed URL,
-and opt out of automated reminders from their `/me` page. Automated pre-class
-and pass-expiry reminder windows are configurable under Admin -> Settings (set
-either to `0` to disable).
+Emails are sent as branded HTML + plain-text `multipart/alternative` messages
+using your studio `brand_color` and `logo_url`. Confirmed bookings, workshops,
+1:1 appointments, waitlist promotions, and cancellations include RFC 5545
+`.ics` calendar invites/cancellations (`multipart/mixed` MIME in `data/outbox/`
+and `icalEvent` over SMTP). Clients can also download individual `.ics` files,
+copy their personal `GET /me/calendar.ics?token=...` feed URL, and opt out of
+automated reminders from their `/me` page (`/me/preferences`). Automated
+pre-class and pass-expiry reminder windows are configurable under Admin ->
+Settings (set either to `0` to disable).
+
+## Twilio SMS reminders (optional)
+
+Configure Twilio credentials to send SMS class reminders, waitlist promotions,
+cancellation notices, and SMS broadcast campaigns (clients opt in via
+`/me/preferences`, the kiosk, or their client profile):
+
+- `TWILIO_ACCOUNT_SID` - Twilio Account SID (`AC...`)
+- `TWILIO_AUTH_TOKEN` - Twilio Auth Token
+- `TWILIO_FROM_NUMBER` - E.164 sender number (for example `+15005550006`)
+
+Phone numbers are normalized to E.164 automatically. The reminder timing window
+is controlled by `sms_reminder_hours_before` in Admin -> Settings (default `2`
+hours before class; set to `0` to disable). When Twilio env vars are unset,
+messages are written to `data/outbox/sms_*.txt` and recorded in `sms_log` so SMS
+workflows remain testable offline.
+
+## Key routes
+
+- **Public**: `/` (schedule + 14-day date strip), `/class/:id`, `/buy`,
+  `/workshops`, `/appointments`, `/gift-cards`, `/magic-link`,
+  `/embed/schedule`, `/embed/buy`
+- **Client self-service (`/me`)**: `/me`, `/me/preferences`, `/me/intake`,
+  `/me/calendar.ics`, `/me/billing-portal`, `/me/fees/:id/pay`
+- **Instructor portal**: `/instructor/schedule`, `/instructor/classes/:id/roster`
+- **Admin**: `/admin`, `/admin/schedule`, `/admin/workshops`,
+  `/admin/appointments`, `/admin/rules`, `/admin/class-types`, `/admin/spots`,
+  `/admin/locations`, `/admin/clients`, `/admin/clients/:id/export.json`,
+  `/admin/instructors`, `/admin/subs`, `/admin/campaigns`, `/admin/products`,
+  `/admin/promos`, `/admin/gift-cards`, `/admin/kiosk`, `/admin/pos`,
+  `/admin/reports`, `/admin/import`, `/admin/settings`
 
 ## Security
 
@@ -295,33 +355,35 @@ npm run dev     # --watch mode
 ```
 
 Stack: Node 22+, Express, better-sqlite3 (WAL), EJS + HTMX + Pico.css
-(vendored). No frontend build. Tests cover the booking engine (capacity races,
-waitlist FIFO, credit deduct/refund, late-cancel policy), schedule
-materialization across timezones, the web flows, importer idempotency, and
+(vendored). No frontend build. 319+ automated tests cover the booking engine
+(capacity races, waitlist FIFO, credit deduct/refund, late-cancel policy,
+spot maps), schedule materialization across timezones, schema migrations,
+1:1 appointments, workshops, gift cards, retail POS, broadcast campaigns,
+Twilio SMS outbox/delivery, web/CSV/RBAC flows, importer idempotency, and
 Stripe webhook fulfillment against a mock client.
 
-## Honest v0.1 limitations
+## Current limitations
 
-- **Single studio, single location, one timezone.**
+- **Studio-wide default timezone on global settings:** locations carry their
+  own timezone and address for local schedule and 1:1 appointment displays, while
+  global horizon materialization and studio-wide defaults use the primary
+  studio timezone.
 - See [Security](#security) for what is and isn't covered (opt-in staff 2FA;
   single-instance in-memory rate limiter; HTTPS via your reverse proxy).
 - Membership renewal bookkeeping is driven by Stripe webhooks; cash memberships
   need manual renewal (mark paid each cycle).
 - Monthly-credit memberships reset on a simple cycle from `cycle_started_on`;
   no proration.
-- Emails are plain text; no branded HTML templates yet.
-- English UI only (currency is a setting — no hardcoded symbols).
-- Reports are month-granularity tables + CSV; no charts.
+- English UI only (currency is a setting - no hardcoded symbols).
 
 ## Roadmap
 
-- Multi-location support
-- Branded/installable PWA per studio (custom colors, icon, name)
-- SMS reminders (Twilio-compatible, bring-your-own account)
-- Recurring cash membership invoicing + renewal reminders
-- Retail/POS, gift cards, video — explicitly out of scope for now, as are staff
-  payroll, per-instructor payouts, marketing automation, native apps, GDPR
-  export tooling and i18n.
+- Video / on-demand class library
+- Full staff payroll deductions and automated payouts (per-instructor teaching
+  pay reports are already built)
+- Recurring cash membership invoicing + automated renewal reminders
+- Native mobile apps
+- Multi-language UI (i18n)
 
 ## License
 

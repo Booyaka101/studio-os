@@ -12,6 +12,7 @@ import { createUser } from '../src/services/auth.js';
 import { generateInstances } from '../src/services/schedule.js';
 import { book } from '../src/services/booking.js';
 import { buildDefaultSpots } from '../src/services/spots.js';
+import { localDateStr, zonedToUtc } from '../src/lib/time.js';
 
 const force = process.argv.includes('--force');
 const db = openDb(process.argv.includes('--db') ? process.argv[process.argv.indexOf('--db') + 1] : undefined);
@@ -19,7 +20,7 @@ const db = openDb(process.argv.includes('--db') ? process.argv[process.argv.inde
 const hasData = getSetting(db, 'setup_complete', '0') === '1'
   || db.prepare('SELECT COUNT(*) c FROM clients').get().c > 0;
 if (hasData && !force) {
-  console.error('Database already has data — refusing to seed. Re-run with --force to seed anyway.');
+  console.error('Database already has data - refusing to seed. Re-run with --force to seed anyway.');
   process.exit(1);
 }
 
@@ -52,6 +53,9 @@ db.transaction(() => {
   ].join('\n'));
   if (!db.prepare('SELECT id FROM users WHERE email = ?').get(OWNER_EMAIL)) {
     createUser(db, { email: OWNER_EMAIL, password: OWNER_PASSWORD, name: 'Demo Owner', role: 'owner' });
+  }
+  if (!db.prepare('SELECT id FROM users WHERE email = ?').get('mei@example.com')) {
+    createUser(db, { email: 'mei@example.com', password: OWNER_PASSWORD, name: 'Mei Ling', role: 'instructor' });
   }
   setSetting(db, 'setup_complete', '1');
 
@@ -213,8 +217,21 @@ db.transaction(() => {
     "INSERT INTO bookings (class_instance_id, client_id, status, paid_with, spot_label, created_at) VALUES (?, ?, 'attended', 'pack', ?, ?)"
   );
   const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 19) + 'Z';
-  // Current-month past classes (last 24h / earlier this month) for instructor payout report
-  const yesterdayIso = new Date(Date.now() - 26 * 3600000).toISOString().slice(0, 19) + 'Z';
+  // Current-month past classes (last 24h / clamped to current month) for instructor payout report
+  const tz = 'Asia/Hong_Kong';
+  const nowDate = new Date();
+  const [ly, lm] = localDateStr(tz, nowDate).split('-').map(Number);
+  const localMonthStartMs = zonedToUtc(tz, ly, lm, 1, 0, 0).getTime();
+  const utcMonthStartMs = Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), 1, 0, 0, 0);
+  const startOfMonthMs = Math.max(
+    localMonthStartMs,
+    utcMonthStartMs <= nowDate.getTime() ? utcMonthStartMs : localMonthStartMs,
+  );
+  const yesterdayMs = Math.min(
+    nowDate.getTime() - 1000,
+    Math.max(startOfMonthMs, nowDate.getTime() - 26 * 3600000),
+  );
+  const yesterdayIso = new Date(yesterdayMs).toISOString().slice(0, 19) + 'Z';
   const pastVinyasa = insPastInst.run(vinyasa, mei, yesterdayIso, 60, 14, null, centralLoc).lastInsertRowid;
   insAttended.run(pastVinyasa, alice, null, yesterdayIso);
   insAttended.run(pastVinyasa, carmen, null, yesterdayIso);
@@ -309,10 +326,18 @@ db.transaction(() => {
 
 // Materialize the schedule, then drop two demo bookings on the nearest classes.
 const created = generateInstances(db);
+const meiUser = db.prepare('SELECT id FROM users WHERE email = ?').get('mei@example.com');
 const meiId = db.prepare("SELECT id FROM instructors WHERE name = 'Mei Ling'").get().id;
-const meiUpcoming = db.prepare(
-  "SELECT id FROM class_instances WHERE instructor_id = ? AND status = 'scheduled' AND starts_at > ? ORDER BY starts_at LIMIT 1"
-).get(meiId, new Date().toISOString());
+const meiUpcomingList = db.prepare(
+  "SELECT id FROM class_instances WHERE instructor_id = ? AND status = 'scheduled' AND starts_at > ? ORDER BY starts_at"
+).all(meiId, new Date().toISOString());
+if (meiUser) {
+  const insAssign = db.prepare(
+    'INSERT OR IGNORE INTO instructor_class_assignments (instructor_id, class_id) VALUES (?, ?)'
+  );
+  for (const row of meiUpcomingList) insAssign.run(meiUser.id, row.id);
+}
+const meiUpcoming = meiUpcomingList[0];
 if (meiUpcoming) {
   db.prepare(
     "INSERT INTO sub_requests (class_instance_id, requested_by_instructor_id, note, status) VALUES (?, ?, 'Out of town for teacher training', 'open')"
@@ -341,5 +366,6 @@ console.log(`Seeded demo studio "Harbour Movement Studio":
   4 clients (with tags, referral REF-DEMO01, 2 passes, 1 unlimited membership), ${bookings} upcoming bookings
 
 Admin login: ${OWNER_EMAIL} / ${OWNER_PASSWORD}
+Instructor login: mei@example.com / ${OWNER_PASSWORD}
 Start the app: npm start -> http://localhost:3000`);
 db.close();
