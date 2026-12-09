@@ -1,5 +1,50 @@
 <%- include('../partials/head') %>
-<h3>Reports</h3>
+<h3>Reports &amp; Studio Analytics</h3>
+
+<div class="grid">
+  <article class="chart-card">
+    <h4 style="margin-top:0;">Monthly revenue trend</h4>
+    <%- monthlyBarSvg %>
+  </article>
+  <article class="chart-card">
+    <h4 style="margin-top:0;">Class type fill rate (30-day window)</h4>
+    <%- utilizationBarsSvg %>
+  </article>
+</div>
+
+<section>
+  <h4>Consolidated multi-stream revenue (last 6 months)</h4>
+  <table>
+    <thead>
+      <tr>
+        <th>Month</th>
+        <th>Total</th>
+        <th>Classes/Packs/Memberships</th>
+        <th>Workshops</th>
+        <th>Appointments</th>
+        <th>Retail POS</th>
+        <th>Gift Cards</th>
+        <th>Fees</th>
+      </tr>
+    </thead>
+    <tbody>
+    <% for (const cr of consolidatedRevenue) { %>
+      <tr>
+        <td><%= cr.month %></td>
+        <td><strong><%= fmtMoney(cr.totalCents) %></strong></td>
+        <td><%= fmtMoney(cr.classesCents) %></td>
+        <td><%= fmtMoney(cr.workshopsCents) %></td>
+        <td><%= fmtMoney(cr.appointmentsCents) %></td>
+        <td><%= fmtMoney(cr.retailCents) %></td>
+        <td><%= fmtMoney(cr.giftCardsCents) %></td>
+        <td><%= fmtMoney(cr.feesCents) %></td>
+      </tr>
+    <% } %>
+    <% if (!consolidatedRevenue.length) { %><tr><td colspan="8">No consolidated revenue recorded yet.</td></tr><% } %>
+    </tbody>
+  </table>
+</section>
+
 <section>
   <h4>Revenue by month <a href="/admin/reports.csv?report=revenue" role="button" class="slim outline">CSV</a></h4>
   <table>

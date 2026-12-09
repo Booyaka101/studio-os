@@ -17,10 +17,16 @@ import { redeemPromo } from '../services/commerce.js';
 import { localDateStr, localTimeStr, zonedToUtc, addDays, weekdayOf, resolveNow } from '../lib/time.js';
 import { isEmail } from '../lib/email.js';
 import { sanitizeHttpUrl } from '../lib/branding.js';
-import { instructorPayoutReport, atRiskClients, lowCreditPasses } from '../services/analytics.js';
+import {
+  instructorPayoutReport, atRiskClients, lowCreditPasses,
+  studioKpis, revenueTrendDaily, consolidatedRevenueBreakdown,
+  classUtilizationReport, clientTimeline, tableExists,
+} from '../services/analytics.js';
+import { buildSparklineSvg, buildBarChartSvg, buildHorizontalBarsSvg } from '../lib/charts.js';
 import { pendingFees, resolveFee } from '../services/fees.js';
 import {
-  normalizeTags, parseTags, exportClientData, applyReferral, rewardReferralIfEligible,
+  normalizeTags, parseTags, exportClientData, applyReferral,
+  rewardReferralIfEligible, ensureReferralCode,
 } from '../services/growth.js';
 
 export default function adminRoutes(services) {
@@ -63,10 +69,16 @@ export default function adminRoutes(services) {
        WHERE ci.starts_at BETWEEN ? AND ? ORDER BY ci.starts_at`
     ).all(dayStart, dayEnd);
 
-    const weekAgo = new Date(nowDate.getTime() - 7 * 86400000).toISOString();
-    const weekRevenue = db.prepare(
-      "SELECT COALESCE(SUM(amount_cents),0) total FROM payments WHERE status='paid' AND created_at >= ?"
-    ).get(weekAgo).total;
+    const kpis = studioKpis(db, { nowIso, tz });
+    const revenueTrend = revenueTrendDaily(db, { days: 14, nowIso, tz });
+    const revenueSparklineSvg = buildSparklineSvg(
+      revenueTrend.map((pt) => ({ label: pt.label, value: pt.amountCents })),
+      { label: '14-day revenue trend', formatValue: (v) => res.locals.fmtMoney(v) }
+    );
+    const openSubsCount = tableExists(db, 'sub_requests')
+      ? db.prepare("SELECT COUNT(*) AS c FROM sub_requests WHERE status = 'open'").get().c
+      : 0;
+    const weekRevenue = kpis.weekRevenueCents;
     const pendingPayments = db.prepare(
       `SELECT p.*, c.name AS client_name FROM payments p LEFT JOIN clients c ON c.id = p.client_id
        WHERE p.status = 'pending' ORDER BY p.created_at DESC LIMIT 20`
@@ -83,6 +95,7 @@ export default function adminRoutes(services) {
     res.render('admin/dashboard', {
       title: 'Dashboard', todayClasses, weekRevenue, expiringPasses, pendingPayments,
       pendingFees: pendingFeeRows, atRisk, lowCredits,
+      kpis, revenueTrend, revenueSparklineSvg, openSubsCount,
     });
   });
 
@@ -662,10 +675,37 @@ export default function adminRoutes(services) {
     const packProducts = db.prepare('SELECT * FROM pack_products WHERE active = 1').all();
     const clientPendingFees = pendingFees(db, { clientId: client.id });
     const magicUrl = `${services.baseUrl(req)}/me?token=${makeMagicToken(db, client.id)}`;
+    const timelineData = clientTimeline(db, client.id, { limit: 40 });
+    const totalAttended = timelineData.totalAttended;
+    const milestoneLabel = totalAttended >= 100 ? '100+ Club'
+      : totalAttended >= 50 ? '50+ Classes'
+        : totalAttended >= 25 ? '25+ Classes'
+          : totalAttended >= 10 ? '10+ Classes'
+            : totalAttended >= 1 ? `${totalAttended} Class${totalAttended === 1 ? '' : 'es'}` : 'New Client';
+    const clientStats = {
+      totalAttended,
+      lifetimeSpendCents: timelineData.lifetimeSpendCents,
+      firstVisitAt: timelineData.firstVisitAt,
+      milestoneLabel,
+    };
+    const referralCode = ensureReferralCode(db, client.id);
+    const refRow = db.prepare(
+      `SELECT COUNT(*) AS total,
+              SUM(CASE WHEN status = 'rewarded' THEN 1 ELSE 0 END) AS rewarded,
+              COALESCE(SUM(CASE WHEN status = 'rewarded' THEN reward_credits ELSE 0 END), 0) AS credits_earned
+       FROM referrals WHERE referrer_client_id = ?`
+    ).get(client.id);
+    const referralStats = {
+      total: refRow.total || 0,
+      rewarded: refRow.rewarded || 0,
+      creditsEarned: refRow.credits_earned || 0,
+    };
+    const baseUrl = services.baseUrl(req);
     // `client` is a reserved EJS option name - pass as clientInfo.
     res.render('admin/client', {
       title: client.name, clientInfo: client, bookings, passes, memberships, payments,
       pendingFees: clientPendingFees, plans, packProducts, magicUrl, parseTags,
+      timeline: timelineData.events, clientStats, referralCode, referralStats, baseUrl,
     });
   });
 
@@ -886,12 +926,36 @@ export default function adminRoutes(services) {
   }
 
   r.get('/reports', (req, res) => {
+    const tz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
+    const nowIso = resolveNow(services.now).toISOString();
     const payouts = instructorPayoutReport(db, {
       month: req.query.month,
-      nowIso: resolveNow(services.now).toISOString(),
+      nowIso,
     });
+    const consolidatedRevenue = consolidatedRevenueBreakdown(db, { months: 6, tz, nowIso });
+    const utilization = classUtilizationReport(db, { days: 30, nowIso });
+    const monthlyBarSvg = buildBarChartSvg(
+      [...consolidatedRevenue].reverse().map((row) => ({ label: row.month, value: row.totalCents })),
+      { label: 'Monthly revenue trend', formatValue: (v) => res.locals.fmtMoney(v) }
+    );
+    const utilizationBarsSvg = buildHorizontalBarsSvg(
+      utilization.map((u) => ({
+        className: u.className,
+        pct: u.pct,
+        booked: u.bookedCount,
+        capacity: u.capacityTotal,
+      })),
+      { label: 'Class type fill rate' }
+    );
     res.render('admin/reports', {
-      title: 'Reports', revenue: revenueByMonth(), attendance: attendanceByType(), payouts,
+      title: 'Reports',
+      revenue: revenueByMonth(),
+      attendance: attendanceByType(),
+      payouts,
+      consolidatedRevenue,
+      utilization,
+      monthlyBarSvg,
+      utilizationBarsSvg,
     });
   });
 

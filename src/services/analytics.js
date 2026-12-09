@@ -219,3 +219,557 @@ export function lowCreditPasses(db, { tz, nowIso, maxCredits = 1, limit = 20 } =
      LIMIT ?`
   ).all(maxCredits, today, limit);
 }
+
+/**
+ * Safely check whether a SQLite table exists (e.g. optional Wave 3 modules).
+ */
+export function tableExists(db, table) {
+  if (!table || typeof table !== 'string') return false;
+  return Boolean(
+    db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
+  );
+}
+
+function parseTsMs(ts) {
+  if (!ts) return NaN;
+  const s = String(ts).trim();
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s)
+    ? `${s.replace(' ', 'T')}Z`
+    : s;
+  return Date.parse(normalized);
+}
+
+function addDaysStr(dateStr, days) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+function formatDayLabel(dateStr) {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'UTC',
+    month: 'short',
+    day: 'numeric',
+  }).format(new Date(`${dateStr}T12:00:00Z`));
+}
+
+function collectPaidRevenueRows(db, {
+  sqlMin = null,
+  sqlMax = null,
+  includeFees = false,
+  includeGiftCards = false,
+} = {}) {
+  const rows = [];
+  const hasRange = sqlMin !== null && sqlMax !== null;
+
+  const pushQuery = (stream, sql, params = []) => {
+    for (const r of db.prepare(sql).all(...params)) {
+      rows.push({ stream, ts: r.ts, amountCents: r.amount_cents || 0 });
+    }
+  };
+
+  if (hasRange) {
+    pushQuery(
+      'classes',
+      `SELECT created_at AS ts, amount_cents FROM payments
+       WHERE status = 'paid' AND created_at >= ? AND created_at <= ?`,
+      [sqlMin, sqlMax]
+    );
+    pushQuery(
+      'workshops',
+      `SELECT created_at AS ts, amount_cents FROM workshop_registrations
+       WHERE payment_status = 'paid' AND status != 'cancelled' AND created_at >= ? AND created_at <= ?`,
+      [sqlMin, sqlMax]
+    );
+    if (tableExists(db, 'appointments')) {
+      pushQuery(
+        'appointments',
+        `SELECT created_at AS ts, amount_cents FROM appointments
+         WHERE payment_status = 'paid' AND status != 'cancelled' AND created_at >= ? AND created_at <= ?`,
+        [sqlMin, sqlMax]
+      );
+    }
+    if (tableExists(db, 'retail_sales')) {
+      pushQuery(
+        'retail',
+        `SELECT created_at AS ts, total_cents AS amount_cents FROM retail_sales
+         WHERE status = 'paid' AND created_at >= ? AND created_at <= ?`,
+        [sqlMin, sqlMax]
+      );
+    }
+    if (includeFees) {
+      pushQuery(
+        'fees',
+        `SELECT COALESCE(resolved_at, created_at) AS ts, amount_cents FROM fee_charges
+         WHERE status = 'paid' AND COALESCE(resolved_at, created_at) >= ? AND COALESCE(resolved_at, created_at) <= ?`,
+        [sqlMin, sqlMax]
+      );
+    }
+  } else {
+    pushQuery('classes', "SELECT created_at AS ts, amount_cents FROM payments WHERE status = 'paid'");
+    pushQuery(
+      'workshops',
+      "SELECT created_at AS ts, amount_cents FROM workshop_registrations WHERE payment_status = 'paid' AND status != 'cancelled'"
+    );
+    if (tableExists(db, 'appointments')) {
+      pushQuery(
+        'appointments',
+        "SELECT created_at AS ts, amount_cents FROM appointments WHERE payment_status = 'paid' AND status != 'cancelled'"
+      );
+    }
+    if (tableExists(db, 'retail_sales')) {
+      pushQuery(
+        'retail',
+        "SELECT created_at AS ts, total_cents AS amount_cents FROM retail_sales WHERE status = 'paid'"
+      );
+    }
+    if (includeGiftCards) {
+      pushQuery(
+        'giftCards',
+        "SELECT created_at AS ts, initial_cents AS amount_cents FROM gift_cards WHERE status IN ('active', 'redeemed')"
+      );
+    }
+    if (includeFees) {
+      pushQuery(
+        'fees',
+        "SELECT COALESCE(resolved_at, created_at) AS ts, amount_cents FROM fee_charges WHERE status = 'paid'"
+      );
+    }
+  }
+
+  return rows;
+}
+
+/**
+ * Compute executive KPIs for the studio command center.
+ * Gracefully handles optional Wave 3 tables (appointments, retail_sales, retail_products, sub_requests).
+ */
+export function studioKpis(db, { nowIso, tz } = {}) {
+  const timezone = tz || getSetting(db, 'timezone', 'Asia/Hong_Kong');
+  const nowDate = resolveNow(nowIso);
+  const nowMs = nowDate.getTime();
+  const todayLocal = localDateStr(timezone, nowDate);
+  const [ty, tm, td] = todayLocal.split('-').map(Number);
+
+  const weekStartMs = nowMs - 7 * 86400000;
+  const prevWeekStartMs = nowMs - 14 * 86400000;
+  const monthStartMs = zonedToUtc(timezone, ty, tm, 1, 0, 0).getTime();
+  const earliestMs = Math.min(prevWeekStartMs, monthStartMs);
+
+  const paidRows = collectPaidRevenueRows(db, {
+    sqlMin: isoFloor(earliestMs - 2000),
+    sqlMax: isoFloor(nowMs + 2000),
+    includeFees: true,
+  });
+
+  let weekRevenueCents = 0;
+  let prevWeekRevenueCents = 0;
+  let monthRevenueCents = 0;
+
+  for (const r of paidRows) {
+    const ms = parseTsMs(r.ts);
+    if (!Number.isFinite(ms) || ms > nowMs) continue;
+    if (ms >= weekStartMs) weekRevenueCents += r.amountCents;
+    else if (ms >= prevWeekStartMs) prevWeekRevenueCents += r.amountCents;
+    if (ms >= monthStartMs) monthRevenueCents += r.amountCents;
+  }
+
+  let weekDeltaPct = 0;
+  if (prevWeekRevenueCents > 0) {
+    weekDeltaPct = Math.round(((weekRevenueCents - prevWeekRevenueCents) / prevWeekRevenueCents) * 100);
+  } else if (weekRevenueCents > 0) {
+    weekDeltaPct = 100;
+  }
+
+  const dayStartMs = zonedToUtc(timezone, ty, tm, td, 0, 0).getTime();
+  const nextDayLocal = addDaysStr(todayLocal, 1);
+  const [ny, nm, nd] = nextDayLocal.split('-').map(Number);
+  const dayEndMs = zonedToUtc(timezone, ny, nm, nd, 0, 0).getTime();
+
+  const todayInstances = db.prepare(
+    `SELECT ci.id, ci.starts_at, ci.capacity,
+            (SELECT COUNT(*) FROM bookings b WHERE b.class_instance_id = ci.id
+               AND b.status IN ('booked', 'attended', 'no_show')) AS booked_count
+     FROM class_instances ci
+     WHERE ci.status = 'scheduled' AND ci.starts_at >= ? AND ci.starts_at <= ?`
+  ).all(isoFloor(dayStartMs - 2000), isoFloor(dayEndMs + 2000));
+
+  let todayBookedCount = 0;
+  let todayCapacityTotal = 0;
+  for (const inst of todayInstances) {
+    const startMs = parseTsMs(inst.starts_at);
+    if (!Number.isFinite(startMs) || startMs < dayStartMs || startMs >= dayEndMs) continue;
+    todayBookedCount += inst.booked_count || 0;
+    todayCapacityTotal += inst.capacity || 0;
+  }
+  const todayOccupancyPct = todayCapacityTotal > 0
+    ? Math.round((todayBookedCount / todayCapacityTotal) * 100)
+    : 0;
+
+  const activeMembersCount = db.prepare(
+    "SELECT COUNT(DISTINCT client_id) AS c FROM memberships WHERE status = 'active'"
+  ).get().c;
+  const activePassesCount = db.prepare(
+    `SELECT COUNT(*) AS c FROM passes
+     WHERE credits_remaining > 0 AND (expires_on IS NULL OR expires_on >= ?)`
+  ).get(todayLocal).c;
+
+  const pendingPaymentsCount = db.prepare(
+    "SELECT COUNT(*) AS c FROM payments WHERE status = 'pending'"
+  ).get().c;
+  const pendingFeesCount = db.prepare(
+    "SELECT COUNT(*) AS c FROM fee_charges WHERE status = 'pending'"
+  ).get().c;
+  const openSubsCount = tableExists(db, 'sub_requests')
+    ? db.prepare("SELECT COUNT(*) AS c FROM sub_requests WHERE status = 'open'").get().c
+    : 0;
+  const lowStockCount = tableExists(db, 'retail_products')
+    ? db.prepare('SELECT COUNT(*) AS c FROM retail_products WHERE active = 1 AND stock_qty <= low_stock_threshold').get().c
+    : 0;
+
+  const pendingActionsCount = pendingPaymentsCount + pendingFeesCount + openSubsCount + lowStockCount;
+
+  return {
+    weekRevenueCents,
+    prevWeekRevenueCents,
+    weekDeltaPct,
+    monthRevenueCents,
+    todayBookedCount,
+    todayCapacityTotal,
+    todayOccupancyPct,
+    activeMembersCount,
+    activePassesCount,
+    pendingActionsCount,
+    lowStockCount,
+  };
+}
+
+/**
+ * Compute daily paid revenue buckets over the past `days` studio-local days.
+ */
+export function revenueTrendDaily(db, { days = 14, nowIso, tz } = {}) {
+  const timezone = tz || getSetting(db, 'timezone', 'Asia/Hong_Kong');
+  const safeDays = Math.max(1, Math.min(90, Math.floor(Number(days) || 14)));
+  const nowDate = resolveNow(nowIso);
+  const todayLocal = localDateStr(timezone, nowDate);
+  const startDay = addDaysStr(todayLocal, -(safeDays - 1));
+
+  const buckets = [];
+  const byDay = new Map();
+  for (let i = 0; i < safeDays; i++) {
+    const day = addDaysStr(startDay, i);
+    const entry = { day, label: formatDayLabel(day), amountCents: 0 };
+    buckets.push(entry);
+    byDay.set(day, entry);
+  }
+
+  const [sy, sm, sd] = startDay.split('-').map(Number);
+  const nextDayLocal = addDaysStr(todayLocal, 1);
+  const [ny, nm, nd] = nextDayLocal.split('-').map(Number);
+  const startMs = zonedToUtc(timezone, sy, sm, sd, 0, 0).getTime();
+  const endMs = zonedToUtc(timezone, ny, nm, nd, 0, 0).getTime();
+
+  const rows = collectPaidRevenueRows(db, {
+    sqlMin: isoFloor(startMs - 2000),
+    sqlMax: isoFloor(endMs + 2000),
+    includeFees: false,
+  });
+
+  for (const r of rows) {
+    const ms = parseTsMs(r.ts);
+    if (!Number.isFinite(ms)) continue;
+    const localDay = localDateStr(timezone, new Date(ms));
+    const bucket = byDay.get(localDay);
+    if (bucket) bucket.amountCents += r.amountCents;
+  }
+
+  return buckets;
+}
+
+/**
+ * Aggregate monthly revenue across all studio streams (newest months first, up to `months`).
+ */
+export function consolidatedRevenueBreakdown(db, { months = 6, tz, nowIso } = {}) {
+  const timezone = tz || getSetting(db, 'timezone', 'Asia/Hong_Kong');
+  const limitMonths = Math.max(1, Math.min(36, Math.floor(Number(months) || 6)));
+  const maxMonth = nowIso ? localDateStr(timezone, resolveNow(nowIso)).slice(0, 7) : null;
+
+  const rows = collectPaidRevenueRows(db, {
+    includeFees: true,
+    includeGiftCards: true,
+  });
+
+  const byMonth = new Map();
+  for (const r of rows) {
+    const ms = parseTsMs(r.ts);
+    if (!Number.isFinite(ms)) continue;
+    const month = localDateStr(timezone, new Date(ms)).slice(0, 7);
+    if (maxMonth && month > maxMonth) continue;
+
+    let entry = byMonth.get(month);
+    if (!entry) {
+      entry = {
+        month,
+        classesCents: 0,
+        workshopsCents: 0,
+        appointmentsCents: 0,
+        retailCents: 0,
+        giftCardsCents: 0,
+        feesCents: 0,
+        totalCents: 0,
+      };
+      byMonth.set(month, entry);
+    }
+
+    if (r.stream === 'classes') entry.classesCents += r.amountCents;
+    else if (r.stream === 'workshops') entry.workshopsCents += r.amountCents;
+    else if (r.stream === 'appointments') entry.appointmentsCents += r.amountCents;
+    else if (r.stream === 'retail') entry.retailCents += r.amountCents;
+    else if (r.stream === 'giftCards') entry.giftCardsCents += r.amountCents;
+    else if (r.stream === 'fees') entry.feesCents += r.amountCents;
+
+    entry.totalCents += r.amountCents;
+  }
+
+  return [...byMonth.values()]
+    .sort((a, b) => b.month.localeCompare(a.month))
+    .slice(0, limitMonths);
+}
+
+/**
+ * Compute fill rate per class type across scheduled instances within +/- `days`.
+ */
+export function classUtilizationReport(db, { days = 30, nowIso } = {}) {
+  const safeDays = Math.max(1, Math.min(365, Math.floor(Number(days) || 30)));
+  const nowMs = resolveNow(nowIso).getTime();
+  const minMs = nowMs - safeDays * 86400000;
+  const maxMs = nowMs + safeDays * 86400000;
+
+  const instances = db.prepare(
+    `SELECT ci.id, ci.class_type_id, ci.starts_at, ci.capacity, ct.name AS class_name,
+            (SELECT COUNT(*) FROM bookings b WHERE b.class_instance_id = ci.id
+               AND b.status IN ('booked', 'attended')) AS booked_count
+     FROM class_instances ci
+     JOIN class_types ct ON ct.id = ci.class_type_id
+     WHERE ci.status = 'scheduled' AND ci.starts_at >= ? AND ci.starts_at <= ?`
+  ).all(isoFloor(minMs - 2000), isoFloor(maxMs + 2000));
+
+  const byType = new Map();
+  for (const inst of instances) {
+    const startMs = parseTsMs(inst.starts_at);
+    if (!Number.isFinite(startMs) || startMs < minMs || startMs > maxMs) continue;
+
+    let entry = byType.get(inst.class_type_id);
+    if (!entry) {
+      entry = {
+        classTypeId: inst.class_type_id,
+        className: inst.class_name,
+        classesCount: 0,
+        bookedCount: 0,
+        capacityTotal: 0,
+        pct: 0,
+      };
+      byType.set(inst.class_type_id, entry);
+    }
+    entry.classesCount += 1;
+    entry.bookedCount += inst.booked_count || 0;
+    entry.capacityTotal += inst.capacity || 0;
+  }
+
+  const out = [];
+  for (const entry of byType.values()) {
+    entry.pct = entry.capacityTotal > 0
+      ? Math.round((entry.bookedCount / entry.capacityTotal) * 100)
+      : 0;
+    out.push(entry);
+  }
+
+  return out.sort((a, b) => (
+    b.pct - a.pct
+    || b.capacityTotal - a.capacityTotal
+    || a.className.localeCompare(b.className)
+  ));
+}
+
+/**
+ * Build a reverse-chronological Client 360 timeline and lifetime attendance/spend summary.
+ */
+export function clientTimeline(db, clientId, { limit = 40 } = {}) {
+  const id = Number(clientId);
+  const safeLimit = Math.max(1, Math.min(200, Math.floor(Number(limit) || 40)));
+  if (!Number.isInteger(id) || id <= 0) {
+    return { events: [], totalAttended: 0, lifetimeSpendCents: 0, firstVisitAt: null };
+  }
+
+  const events = [];
+  let totalAttended = 0;
+  let lifetimeSpendCents = 0;
+  let firstVisitMs = Infinity;
+  let firstVisitAt = null;
+
+  const bookings = db.prepare(
+    `SELECT b.id, b.class_instance_id, b.status, b.paid_with, ci.starts_at, ct.name AS class_name
+     FROM bookings b
+     JOIN class_instances ci ON ci.id = b.class_instance_id
+     JOIN class_types ct ON ct.id = ci.class_type_id
+     WHERE b.client_id = ?`
+  ).all(id);
+
+  for (const b of bookings) {
+    if (b.status === 'attended') {
+      totalAttended += 1;
+      const ms = parseTsMs(b.starts_at);
+      if (Number.isFinite(ms) && ms < firstVisitMs) {
+        firstVisitMs = ms;
+        firstVisitAt = b.starts_at;
+      }
+    }
+    events.push({
+      kind: 'booking',
+      at: b.starts_at,
+      title: b.class_name,
+      detail: `${b.status} (${String(b.paid_with || '').replace(/_/g, ' ')})`,
+      status: b.status,
+      amountCents: null,
+      href: `/admin/instances/${b.class_instance_id}`,
+    });
+  }
+
+  const payments = db.prepare(
+    'SELECT id, amount_cents, method, reference, what, status, created_at FROM payments WHERE client_id = ?'
+  ).all(id);
+  for (const p of payments) {
+    if (p.status === 'paid') lifetimeSpendCents += p.amount_cents || 0;
+    events.push({
+      kind: 'payment',
+      at: p.created_at,
+      title: `Payment (${String(p.what || '').replace(/_/g, ' ')})`,
+      detail: `${p.method}${p.reference ? ` - ${p.reference}` : ''} (${p.status})`,
+      status: p.status,
+      amountCents: p.amount_cents,
+      href: null,
+    });
+  }
+
+  const workshops = db.prepare(
+    `SELECT wr.workshop_id, wr.status, wr.payment_status, wr.amount_cents, wr.created_at, w.title
+     FROM workshop_registrations wr
+     JOIN workshops w ON w.id = wr.workshop_id
+     WHERE wr.client_id = ?`
+  ).all(id);
+  for (const w of workshops) {
+    if (w.payment_status === 'paid' && w.status !== 'cancelled') {
+      lifetimeSpendCents += w.amount_cents || 0;
+    }
+    events.push({
+      kind: 'workshop',
+      at: w.created_at,
+      title: w.title,
+      detail: `${w.status} (${w.payment_status})`,
+      status: w.status,
+      amountCents: w.amount_cents > 0 ? w.amount_cents : null,
+      href: `/admin/workshops/${w.workshop_id}`,
+    });
+  }
+
+  if (tableExists(db, 'appointments')) {
+    const appts = db.prepare(
+      `SELECT a.starts_at, a.status, a.payment_status, a.amount_cents,
+              at.name AS type_name, i.name AS instructor_name
+       FROM appointments a
+       LEFT JOIN appointment_types at ON at.id = a.appointment_type_id
+       LEFT JOIN instructors i ON i.id = a.instructor_id
+       WHERE a.client_id = ?`
+    ).all(id);
+    for (const a of appts) {
+      if (a.payment_status === 'paid' && a.status !== 'cancelled') {
+        lifetimeSpendCents += a.amount_cents || 0;
+      }
+      events.push({
+        kind: 'appointment',
+        at: a.starts_at,
+        title: a.type_name || '1:1 Session',
+        detail: `${a.status}${a.instructor_name ? ` with ${a.instructor_name}` : ''} (${a.payment_status})`,
+        status: a.status,
+        amountCents: a.amount_cents > 0 ? a.amount_cents : null,
+        href: '/admin/appointments',
+      });
+    }
+  }
+
+  if (tableExists(db, 'retail_sales')) {
+    const sales = db.prepare(
+      'SELECT id, total_cents, method, status, created_at FROM retail_sales WHERE client_id = ?'
+    ).all(id);
+    for (const s of sales) {
+      if (s.status === 'paid') lifetimeSpendCents += s.total_cents || 0;
+      events.push({
+        kind: 'retail',
+        at: s.created_at,
+        title: `Retail POS #${s.id}`,
+        detail: `${s.method} (${s.status})`,
+        status: s.status,
+        amountCents: s.total_cents,
+        href: `/admin/pos/sales/${s.id}`,
+      });
+    }
+  }
+
+  const fees = db.prepare(
+    `SELECT f.kind, f.amount_cents, f.status, f.method, f.created_at, f.resolved_at, ct.name AS class_name
+     FROM fee_charges f
+     LEFT JOIN bookings b ON b.id = f.booking_id
+     LEFT JOIN class_instances ci ON ci.id = b.class_instance_id
+     LEFT JOIN class_types ct ON ct.id = ci.class_type_id
+     WHERE f.client_id = ?`
+  ).all(id);
+  for (const f of fees) {
+    if (f.status === 'paid') lifetimeSpendCents += f.amount_cents || 0;
+    events.push({
+      kind: 'fee',
+      at: f.resolved_at || f.created_at,
+      title: f.kind === 'no_show' ? 'No-show fee' : 'Late-cancel fee',
+      detail: `${f.class_name ? `${f.class_name} - ` : ''}${f.status}${f.method ? ` (${f.method})` : ''}`,
+      status: f.status,
+      amountCents: f.amount_cents,
+      href: null,
+    });
+  }
+
+  const referrals = db.prepare(
+    `SELECT r.referrer_client_id, r.referred_client_id, r.reward_credits, r.status, r.created_at, r.rewarded_at,
+            c1.name AS referrer_name, c2.name AS referred_name
+     FROM referrals r
+     LEFT JOIN clients c1 ON c1.id = r.referrer_client_id
+     LEFT JOIN clients c2 ON c2.id = r.referred_client_id
+     WHERE r.referrer_client_id = ? OR r.referred_client_id = ?`
+  ).all(id, id);
+  for (const r of referrals) {
+    const isReferrer = r.referrer_client_id === id;
+    events.push({
+      kind: 'referral',
+      at: r.rewarded_at || r.created_at,
+      title: isReferrer ? `Referred ${r.referred_name || 'client'}` : `Referred by ${r.referrer_name || 'client'}`,
+      detail: isReferrer
+        ? `${r.status} (+${r.reward_credits} credit${r.reward_credits === 1 ? '' : 's'})`
+        : r.status,
+      status: r.status,
+      amountCents: null,
+      href: isReferrer
+        ? (r.referred_client_id ? `/admin/clients/${r.referred_client_id}` : null)
+        : (r.referrer_client_id ? `/admin/clients/${r.referrer_client_id}` : null),
+    });
+  }
+
+  events.sort((a, b) => {
+    const diff = parseTsMs(b.at) - parseTsMs(a.at);
+    if (Number.isFinite(diff) && diff !== 0) return diff;
+    return String(b.at || '').localeCompare(String(a.at || ''));
+  });
+
+  return {
+    events: events.slice(0, safeLimit),
+    totalAttended,
+    lifetimeSpendCents,
+    firstVisitAt,
+  };
+}
