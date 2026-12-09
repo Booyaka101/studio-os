@@ -22,7 +22,7 @@
     <form method="post" action="/admin/spots/<%= l.id %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <div class="grid">
         <label>Layout name <input name="name" value="<%= l.name %>" required></label>
-        <label>Prefix (for reset/expand) <input name="prefix" value="Spot"></label>
+        <label>Reset prefix <input name="prefix" value="Spot"></label>
         <label>Rows <input type="number" name="rows" value="<%= l.rows %>" min="1" max="20" required></label>
         <label>Columns <input type="number" name="cols" value="<%= l.cols %>" min="1" max="20" required></label>
       </div>

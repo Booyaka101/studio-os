@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/vendor/pico.min.css">
   <link rel="stylesheet" href="/css/custom.css">
   <meta name="theme-color" content="<%= brandColor %>">
-  <style>:root { --brand-color: <%= brandColor %>; --pico-primary: <%= brandColor %>; --pico-primary-background: <%= brandColor %>; --pico-primary-border: <%= brandColor %>; }</style>
+  <style>:root, :root:not([data-theme="dark"]), [data-theme="light"] { --brand-color: <%= brandColor %>; --pico-primary: <%= brandColor %>; --pico-primary-background: <%= brandColor %>; --pico-primary-border: <%= brandColor %>; --pico-primary-hover: <%= brandColor %>; --pico-primary-hover-background: <%= brandColor %>; --pico-primary-hover-border: <%= brandColor %>; --pico-primary-underline: color-mix(in srgb, <%= brandColor %> 50%, transparent); }</style>
 </head>
 <body class="embed-body">
 <main class="container embed-container">

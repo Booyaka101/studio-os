@@ -10,7 +10,7 @@
   <% const _brandColor = typeof brandColor !== 'undefined' ? brandColor : '#4f7cac'; %>
   <% const _logoUrl = typeof logoUrl !== 'undefined' ? logoUrl : ''; %>
   <meta name="theme-color" content="<%= _brandColor %>">
-  <style>:root { --brand-color: <%= _brandColor %>; --pico-primary: <%= _brandColor %>; --pico-primary-background: <%= _brandColor %>; --pico-primary-border: <%= _brandColor %>; }</style>
+  <style>:root, :root:not([data-theme="dark"]), [data-theme="light"] { --brand-color: <%= _brandColor %>; --pico-primary: <%= _brandColor %>; --pico-primary-background: <%= _brandColor %>; --pico-primary-border: <%= _brandColor %>; --pico-primary-hover: <%= _brandColor %>; --pico-primary-hover-background: <%= _brandColor %>; --pico-primary-hover-border: <%= _brandColor %>; --pico-primary-underline: color-mix(in srgb, <%= _brandColor %> 50%, transparent); }</style>
   <script src="/vendor/htmx.min.js" defer></script>
 </head>
 <body>
