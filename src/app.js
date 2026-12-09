@@ -143,6 +143,7 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
       req.session.refCode = rawRef;
     }
     res.locals.refCode = (req.session && req.session.refCode) || '';
+    res.locals.currentPath = req.path;
     res.locals.flash = req.session ? req.session.flash : null;
     if (req.session) delete req.session.flash;
     next();
@@ -241,6 +242,7 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
       brandColor: '#4f7cac', logoUrl: '', studioWebsite: '',
       smsConfigured: services.sms.twilioConfigured,
       refCode: '',
+      currentPath: '',
       ...res.locals,
     };
     const status = err.status >= 400 && err.status < 500 ? err.status : 500;

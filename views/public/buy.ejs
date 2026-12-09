@@ -1,39 +1,118 @@
 <%- include('../partials/head', { adminNav: false }) %>
-<hgroup>
-  <h2>Passes &amp; memberships</h2>
-  <p><%= stripeConfigured ? 'Pay securely online, or at the studio.' : 'Purchases are completed at the studio (cash / FPS / bank transfer).' %> <a href="/gift-cards">Gift cards</a></p>
-</hgroup>
+<section class="studio-hero">
+  <div class="studio-hero-copy">
+    <span class="studio-hero-eyebrow">Passes &amp; memberships</span>
+    <h1>Invest in your practice</h1>
+    <p class="studio-hero-tagline"><%= stripeConfigured ? 'Pay securely online, or reserve now and pay at the studio.' : 'Reserve your pass online and complete payment at the studio (cash / FPS / bank transfer).' %></p>
+  </div>
+  <div class="studio-hero-actions">
+    <a href="/gift-cards" role="button" class="slim outline">Gift cards</a>
+    <a href="/" role="button" class="slim outline">View schedule</a>
+  </div>
+</section>
+
 <% if (error) { %><p class="flash error" role="alert"><%= error %></p><% } %>
-<div class="grid">
-  <section>
-    <h4>Class packs</h4>
-    <% if (!packs.length) { %><p>No packs available right now.</p><% } %>
-    <% for (const p of packs) { %>
-      <article>
-        <strong><%= p.name %></strong><% if (p.intro_only) { %> <mark class="badge-intro">Intro offer</mark><% } %> - <%= fmtMoney(p.price_cents) %>
-        <br><small><%= p.credits %> classes<% if (p.validity_days) { %> · valid <%= p.validity_days %> days<% } %><% if (p.intro_only) { %> · new clients only<% } %></small>
-        <form method="post" action="/buy/pack/<%= p.id %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
-          <input type="email" name="email" required placeholder="you@example.com">
-          <input type="text" name="promo_code" placeholder="Promo code (optional)">
-          <input type="text" name="gift_card_code" placeholder="Gift card code (optional)">
-          <button type="submit" class="slim"><%= stripeConfigured ? 'Buy online' : 'Reserve - pay at studio' %></button>
-        </form>
-      </article>
-    <% } %>
-  </section>
-  <section>
-    <h4>Memberships</h4>
-    <% if (!plans.length) { %><p>No membership plans right now.</p><% } %>
-    <% for (const p of plans) { %>
-      <article>
-        <strong><%= p.name %></strong><% if (p.intro_only) { %> <mark class="badge-intro">Intro offer</mark><% } %> - <%= fmtMoney(p.price_cents) %>/month
-        <br><small><%= p.unlimited ? 'Unlimited classes' : `${p.credits_per_month} classes per month` %><% if (p.intro_only) { %> · new clients only<% } %></small>
-        <form method="post" action="/buy/membership/<%= p.id %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
-          <input type="email" name="email" required placeholder="you@example.com">
-          <button type="submit" class="slim"><%= (stripeConfigured && p.stripe_price_id) ? 'Subscribe online' : 'Reserve - arrange at studio' %></button>
-        </form>
-      </article>
-    <% } %>
-  </section>
-</div>
+
+<%
+  let bestValuePackId = null;
+  let bestPerClass = Infinity;
+  for (const p of packs) {
+    if (!p.intro_only && p.credits > 1) {
+      const perClass = p.price_cents / p.credits;
+      if (perClass < bestPerClass) {
+        bestPerClass = perClass;
+        bestValuePackId = p.id;
+      }
+    }
+  }
+%>
+
+<section class="pricing-section">
+  <div class="pricing-section-header">
+    <h3>Class packs</h3>
+    <small>Flexible credits applied automatically when you book</small>
+  </div>
+  <% if (!packs.length) { %>
+    <article class="empty-state"><p>No packs available right now.</p></article>
+  <% } else { %>
+    <div class="pricing-grid">
+      <% for (const p of packs) { %>
+        <% const isBest = p.id === bestValuePackId; %>
+        <article class="pricing-card <%= (p.intro_only || isBest) ? 'is-featured' : '' %>">
+          <div class="pricing-card-head">
+            <div class="pricing-card-badges">
+              <% if (p.intro_only) { %><mark class="badge-intro">Intro offer</mark><% } %>
+              <% if (isBest) { %><span class="badge badge-brand">Best value</span><% } %>
+            </div>
+            <h4 class="pricing-card-title"><%= p.name %></h4>
+            <div class="pricing-card-price-row">
+              <span class="pricing-amount"><%= fmtMoney(p.price_cents) %></span>
+            </div>
+            <% if (p.credits > 0) { %>
+              <div class="pricing-per-class"><%= fmtMoney(Math.round(p.price_cents / p.credits)) %> / class</div>
+            <% } %>
+            <p class="pricing-meta">
+              <%= p.credits %> class<%= p.credits === 1 ? '' : 'es' %>
+              <% if (p.validity_days) { %> · valid <%= p.validity_days %> days<% } %>
+              <% if (p.intro_only) { %> · new clients only<% } %>
+            </p>
+          </div>
+          <details class="checkout-drawer" open>
+            <summary>Select <%= p.name %></summary>
+            <form method="post" action="/buy/pack/<%= p.id %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <input type="email" name="email" required placeholder="you@example.com" aria-label="Email">
+              <input type="text" name="promo_code" placeholder="Promo code (optional)" aria-label="Promo code">
+              <input type="text" name="gift_card_code" placeholder="Gift card code (optional)" aria-label="Gift card code">
+              <button type="submit" class="slim"><%= stripeConfigured ? 'Buy online' : 'Reserve - pay at studio' %></button>
+            </form>
+          </details>
+        </article>
+      <% } %>
+    </div>
+  <% } %>
+</section>
+
+<section class="pricing-section">
+  <div class="pricing-section-header">
+    <h3>Memberships</h3>
+    <small>Steady monthly cadence with automatic class coverage</small>
+  </div>
+  <% if (!plans.length) { %>
+    <article class="empty-state"><p>No membership plans right now.</p></article>
+  <% } else { %>
+    <div class="pricing-grid">
+      <% for (const p of plans) { %>
+        <% const isFeaturedPlan = p.intro_only || p.unlimited; %>
+        <article class="pricing-card <%= isFeaturedPlan ? 'is-featured' : '' %>">
+          <div class="pricing-card-head">
+            <div class="pricing-card-badges">
+              <% if (p.intro_only) { %><mark class="badge-intro">Intro offer</mark><% } %>
+              <% if (!p.intro_only && p.unlimited) { %><span class="badge badge-brand">Best value</span><% } %>
+            </div>
+            <h4 class="pricing-card-title"><%= p.name %></h4>
+            <div class="pricing-card-price-row">
+              <span class="pricing-amount"><%= fmtMoney(p.price_cents) %></span>
+              <span class="pricing-period">/month</span>
+            </div>
+            <% if (!p.unlimited && p.credits_per_month > 0) { %>
+              <div class="pricing-per-class"><%= fmtMoney(Math.round(p.price_cents / p.credits_per_month)) %> / class</div>
+            <% } %>
+            <p class="pricing-meta">
+              <%= p.unlimited ? 'Unlimited classes every month' : `${p.credits_per_month} classes per month` %>
+              <% if (p.intro_only) { %> · new clients only<% } %>
+            </p>
+          </div>
+          <details class="checkout-drawer" open>
+            <summary>Select <%= p.name %></summary>
+            <form method="post" action="/buy/membership/<%= p.id %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <input type="email" name="email" required placeholder="you@example.com" aria-label="Email">
+              <input type="text" name="promo_code" placeholder="Promo code (optional)" aria-label="Promo code">
+              <button type="submit" class="slim"><%= (stripeConfigured && p.stripe_price_id) ? 'Subscribe online' : 'Reserve - arrange at studio' %></button>
+            </form>
+          </details>
+        </article>
+      <% } %>
+    </div>
+  <% } %>
+</section>
 <%- include('../partials/foot') %>

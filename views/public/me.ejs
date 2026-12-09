@@ -1,25 +1,62 @@
 <%- include('../partials/head', { adminNav: false }) %>
-<hgroup>
-  <h2>Hi <%= clientInfo.name %></h2>
-  <p>
-    <%= clientInfo.email %>
-    · Waiver status:
-    <% if (clientInfo.waiver_signed_at) { %>
-      <mark>Signed <%= fmtDt(clientInfo.waiver_signed_at, { hour: undefined, minute: undefined }) %></mark>
-    <% } else { %>
-      <mark>Not signed</mark>
-    <% } %>
-  </p>
-</hgroup>
+<%
+  const totalPassCredits = passes.reduce((sum, p) => sum + (p.credits_remaining || 0), 0);
+  const bookedCount = bookings.filter((b) => b.status === 'booked').length;
+  const waitlistCount = bookings.filter((b) => b.status === 'waitlist').length;
+%>
+<section class="studio-hero" style="margin-bottom: 1.15rem;">
+  <div class="studio-hero-copy">
+    <span class="studio-hero-eyebrow">Client portal</span>
+    <h1>Hi <%= clientInfo.name %></h1>
+    <p class="studio-hero-tagline">
+      <%= clientInfo.email %>
+      · Waiver status:
+      <% if (clientInfo.waiver_signed_at) { %>
+        <span class="badge badge-success">Signed <%= fmtDt(clientInfo.waiver_signed_at, { hour: undefined, minute: undefined }) %></span>
+      <% } else { %>
+        <span class="badge badge-warn">Not signed</span>
+      <% } %>
+    </p>
+  </div>
+  <div class="studio-hero-actions">
+    <a href="/" role="button" class="slim">Book a class</a>
+    <a href="/buy" role="button" class="slim outline">Passes</a>
+  </div>
+</section>
+
+<div class="kpi-grid">
+  <article class="kpi-card">
+    <span class="kpi-label">Upcoming bookings</span>
+    <span class="kpi-value"><%= bookings.length %></span>
+    <span class="kpi-sub"><%= bookedCount %> confirmed<% if (waitlistCount) { %> · <%= waitlistCount %> waitlisted<% } %></span>
+  </article>
+  <article class="kpi-card">
+    <span class="kpi-label">Active pass credits</span>
+    <span class="kpi-value"><%= totalPassCredits %></span>
+    <span class="kpi-sub"><%= passes.length %> active pack<%= passes.length === 1 ? '' : 's' %><% if (memberships.length) { %> · <%= memberships.length %> membership<%= memberships.length === 1 ? '' : 's' %><% } %></span>
+  </article>
+  <article class="kpi-card">
+    <span class="kpi-label">Referrals rewarded</span>
+    <span class="kpi-value"><%= referralStats.rewarded_count %></span>
+    <span class="kpi-sub"><%= referralStats.credits_earned %> bonus credit<%= referralStats.credits_earned === 1 ? '' : 's' %> earned</span>
+  </article>
+</div>
+
 <section>
   <h4>Upcoming bookings</h4>
-  <% if (!bookings.length) { %><p>No upcoming bookings. <a href="/">Browse the schedule</a></p><% } %>
+  <% if (!bookings.length) { %>
+    <article class="empty-state">
+      <strong>No upcoming bookings.</strong>
+      <p><a href="/">Browse the schedule</a> to reserve your next spot.</p>
+    </article>
+  <% } %>
   <% for (const b of bookings) { %>
     <article class="class-row">
       <div class="grid">
         <div>
-          <strong><%= b.class_name %></strong> · <%= fmtDt(b.starts_at) %>
+          <strong><%= b.class_name %></strong> · <span class="tabular-nums"><%= fmtDt(b.starts_at) %></span>
           <% if (b.instructor_name) { %><small>with <%= b.instructor_name %></small><% } %>
+          <% if (b.location_name) { %><span class="badge badge-muted"><%= b.location_name %></span><% } %>
           <% if (b.spot_label && b.status === 'booked') { %><mark class="spot-badge"><%= b.spot_label %></mark><% } %>
           <% if (b.status === 'waitlist') { %><mark>waitlist</mark><% } %>
         </div>
@@ -53,7 +90,7 @@
     <h4>Class packs</h4>
     <% if (!passes.length) { %><p><small>No active packs. <a href="/buy">Buy one</a></small></p><% } %>
     <% for (const p of passes) { %>
-      <p><strong><%= p.name %></strong>: <%= p.credits_remaining %>/<%= p.credits_total %> credits left
+      <p><strong><%= p.name %></strong>: <span class="tabular-nums"><%= p.credits_remaining %>/<%= p.credits_total %></span> credits left
       <% if (p.expires_on) { %><small>· expires <%= p.expires_on %></small><% } %></p>
     <% } %>
     <% if (hasLowCreditPass) { %>
@@ -64,7 +101,7 @@
     <h4>Memberships</h4>
     <% if (!memberships.length) { %><p><small>No active membership.</small></p><% } %>
     <% for (const m of memberships) { %>
-      <p><strong><%= m.plan_name %></strong> —
+      <p><strong><%= m.plan_name %></strong> -
       <%= m.unlimited ? 'unlimited' : `${Math.max(0, (m.credits_per_month || 0) - m.credits_used_this_cycle)} of ${m.credits_per_month} classes left this cycle` %></p>
     <% } %>
   </section>
@@ -87,10 +124,10 @@
     <tbody>
     <% for (const f of pendingFees) { %>
       <tr>
-        <td><%= fmtDt(f.created_at, { hour: undefined, minute: undefined }) %></td>
+        <td class="tabular-nums"><%= fmtDt(f.created_at, { hour: undefined, minute: undefined }) %></td>
         <td><%= f.kind === 'no_show' ? 'No-show fee' : 'Late cancellation fee' %></td>
         <td><%= f.class_name ? `${f.class_name} (${fmtDt(f.starts_at)})` : 'Studio fee' %></td>
-        <td><%= fmtMoney(f.amount_cents) %></td>
+        <td class="tabular-nums"><%= fmtMoney(f.amount_cents) %></td>
         <td>
           <% if (stripeConfigured) { %>
             <form method="post" action="/me/fees/<%= f.id %>/pay" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -115,9 +152,9 @@
     <tbody>
     <% for (const p of payments) { %>
       <tr>
-        <td><%= fmtDt(p.created_at, { hour: undefined, minute: undefined }) %></td>
+        <td class="tabular-nums"><%= fmtDt(p.created_at, { hour: undefined, minute: undefined }) %></td>
         <td><%= p.reference || p.what.replace(/_/g, ' ') %></td>
-        <td><%= fmtMoney(p.amount_cents) %></td>
+        <td class="tabular-nums"><%= fmtMoney(p.amount_cents) %></td>
         <td><%= p.method === 'fps' ? 'FPS' : p.method %></td>
         <td><% if (p.status === 'pending') { %><mark><%= p.status %></mark><% } else { %><%= p.status %><% } %></td>
       </tr>

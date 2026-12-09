@@ -12,6 +12,18 @@
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/js/sw.js').catch(function () {});
 }
+document.addEventListener('click', function (e) {
+  var openMenus = document.querySelectorAll('details.nav-dropdown[open]');
+  for (var i = 0; i < openMenus.length; i++) {
+    if (!openMenus[i].contains(e.target)) openMenus[i].removeAttribute('open');
+  }
+});
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') {
+    var openMenus = document.querySelectorAll('details.nav-dropdown[open]');
+    for (var i = 0; i < openMenus.length; i++) openMenus[i].removeAttribute('open');
+  }
+});
 </script>
 </body>
 </html>

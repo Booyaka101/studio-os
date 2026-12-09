@@ -7,7 +7,7 @@ import { getInstanceSpotMap } from '../services/spots.js';
 import { listLocations } from '../services/locations.js';
 import { isEligibleForIntro, validatePromo, redeemPromo } from '../services/commerce.js';
 import { validateGiftCard, redeemGiftCard } from '../services/giftcards.js';
-import { addDays, localDateStr } from '../lib/time.js';
+import { addDays, localDateStr, resolveNow } from '../lib/time.js';
 import { applyReferral, rewardReferralIfEligible } from '../services/growth.js';
 import { makeMagicToken } from '../services/auth.js';
 import { emails } from '../services/mailer.js';
@@ -46,18 +46,60 @@ export default function publicRoutes(services) {
   const { db, mailer } = services;
   const r = Router();
 
-  // Public schedule, next 14 days, filterable.
+  // Public schedule, next 14 days, filterable by type, instructor, location, and day.
   r.get('/', (req, res) => {
     const classTypeId = Number(req.query.type) || null;
     const instructorId = Number(req.query.instructor) || null;
     const locationId = Number(req.query.location) || null;
-    const instances = upcomingInstances(db, { days: 14, classTypeId, instructorId, locationId });
+    const rawDay = typeof req.query.day === 'string' ? req.query.day.trim() : '';
+    const filterDay = /^\d{4}-\d{2}-\d{2}$/.test(rawDay) ? rawDay : '';
+
+    const tz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
+    const nowDate = resolveNow(services.now);
+    const today = localDateStr(tz, nowDate);
+    const allInstances = upcomingInstances(db, {
+      days: 14, from: nowDate, classTypeId, instructorId, locationId,
+    });
+
+    const countsByDay = new Map();
+    for (const inst of allInstances) {
+      const d = localDateStr(tz, inst.starts_at);
+      countsByDay.set(d, (countsByDay.get(d) || 0) + 1);
+    }
+    const days = [];
+    for (let i = 0; i < 14; i++) {
+      const date = addDays(today, i);
+      const [y, m, dayNum] = date.split('-').map(Number);
+      const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' })
+        .format(new Date(Date.UTC(y, m - 1, dayNum, 12, 0, 0)));
+      days.push({
+        date,
+        weekday,
+        dayNum,
+        count: countsByDay.get(date) || 0,
+        isToday: i === 0,
+      });
+    }
+
+    const instances = filterDay
+      ? allInstances.filter((inst) => localDateStr(tz, inst.starts_at) === filterDay)
+      : allInstances;
     const types = db.prepare('SELECT * FROM class_types WHERE active = 1 ORDER BY name').all();
     const instructors = db.prepare('SELECT * FROM instructors WHERE active = 1 ORDER BY name').all();
     const locations = listLocations(db, { activeOnly: true });
     res.render('public/schedule', {
-      title: 'Schedule', instances, types, instructors, locations,
-      filterType: classTypeId, filterInstructor: instructorId, filterLocation: locationId,
+      title: 'Schedule',
+      instances,
+      allCount: allInstances.length,
+      days,
+      filterDay,
+      types,
+      instructors,
+      locations,
+      filterType: classTypeId,
+      filterInstructor: instructorId,
+      filterLocation: locationId,
+      studioWebsite: res.locals.studioWebsite,
     });
   });
 

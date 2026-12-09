@@ -1,82 +1,109 @@
 <%- include('../partials/head', { adminNav: false }) %>
-<article style="border-top: 6px solid <%= inst.color %>">
+<% const left = inst.capacity - inst.booked_count; %>
+<% const fillPct = Math.min(100, Math.round((inst.booked_count / Math.max(1, inst.capacity)) * 100)); %>
+<article class="class-detail-card" style="border-top: 6px solid <%= inst.color %>">
   <hgroup>
     <h2><%= inst.class_name %></h2>
-    <p><%= fmtDt(inst.starts_at) %> · <%= inst.duration_min %> min<% if (inst.instructor_name) { %> · <%= inst.instructor_name %><% } %></p>
+    <p class="tabular-nums"><%= fmtDt(inst.starts_at) %> · <%= inst.duration_min %> min<% if (inst.instructor_name) { %> · <%= inst.instructor_name %><% } %></p>
   </hgroup>
-  <% if (inst.location_name || inst.location_address) { %>
-    <p>
-      <% if (inst.location_name) { %><span class="badge badge-muted"><%= inst.location_name %></span><% } %>
-      <% if (inst.location_address) { %><small><%= inst.location_address %></small><% } %>
-    </p>
+
+  <div class="class-meta-strip">
+    <span class="badge badge-brand"><%= inst.credits_required %> credit<%= inst.credits_required === 1 ? '' : 's' %></span>
+    <% if (inst.drop_in_price_cents > 0) { %>
+      <span class="badge badge-muted tabular-nums">Drop-in: <%= fmtMoney(inst.drop_in_price_cents) %></span>
+    <% } %>
+    <% if (inst.location_name) { %>
+      <span class="badge badge-muted"><%= inst.location_name %></span>
+    <% } %>
+    <% if (full) { %>
+      <span class="badge badge-warn">Full - waitlist open</span>
+    <% } else { %>
+      <span class="badge badge-success tabular-nums"><%= left %> of <%= inst.capacity %> spots available</span>
+    <% } %>
+  </div>
+
+  <% if (inst.location_address) { %>
+    <p><small><%= inst.location_address %></small></p>
   <% } %>
   <% if (inst.class_description) { %><p><%= inst.class_description %></p><% } %>
-  <p>
-    <% const left = inst.capacity - inst.booked_count; %>
-    <% if (full) { %><mark>This class is full — you can join the waitlist.</mark>
-    <% } else { %><small><%= left %> of <%= inst.capacity %> spots available.</small><% } %>
-    <% if (inst.drop_in_price_cents > 0) { %><br><small>Drop-in price: <%= fmtMoney(inst.drop_in_price_cents) %> · uses <%= inst.credits_required %> credit<%= inst.credits_required === 1 ? '' : 's' %> from a pass</small><% } %>
-  </p>
-  <% if (error) { %><p class="flash error" role="alert"><%= error %></p><% } %>
-  <form method="post" action="/class/<%= inst.id %>/book"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
-    <div class="grid">
-      <label>Your name <input name="name" value="<%= form.name || '' %>" placeholder="Jane Chan"></label>
-      <label>Email <input type="email" name="email" required value="<%= form.email || '' %>" placeholder="you@example.com"></label>
+
+  <div class="capacity-meter" style="align-items: flex-start; margin-bottom: 0.75rem;">
+    <div class="capacity-bar" style="width: 12rem;" aria-hidden="true">
+      <div class="capacity-fill <%= full ? 'is-full' : (left <= 2 ? 'is-low' : '') %>" style="width: <%= fillPct %>%"></div>
     </div>
-    <label>Referral code (optional)
-      <input type="text" name="ref" value="<%= form.ref || refCode || '' %>" placeholder="REF-XXXXXX">
-    </label>
-    <% if (spotMap && !full) { %>
-      <fieldset class="spot-picker">
-        <legend>Choose your spot <small>(optional - leave blank to auto-assign)</small></legend>
-        <div class="spot-stage" aria-hidden="true">Front / Instructor</div>
-        <div class="spot-grid" style="grid-template-columns: repeat(<%= spotMap.layout.cols %>, minmax(4.5rem, 1fr));">
-          <% for (const cell of spotMap.cells) { %>
-            <% if (!cell.active) { %>
-              <div class="spot-aisle" style="grid-row: <%= cell.row %>; grid-column: <%= cell.col %>;" aria-hidden="true"></div>
-            <% } else { %>
-              <label class="spot-cell <%= cell.taken ? 'taken' : 'available' %>" style="grid-row: <%= cell.row %>; grid-column: <%= cell.col %>;">
-                <input
-                  type="radio"
-                  name="spot_label"
-                  value="<%= cell.label %>"
-                  aria-label="<%= cell.label %> (<%= cell.taken ? 'taken' : 'available' %>)"
-                  <%= cell.taken ? 'disabled' : '' %>
-                  <%= (!cell.taken && selectedSpot === cell.label) ? 'checked' : '' %>
-                >
-                <span class="spot-card">
-                  <strong class="spot-label"><%= cell.label %></strong>
-                  <small class="spot-state"><%= cell.taken ? 'Taken' : 'Open' %></small>
-                </span>
-              </label>
+    <% if (full) { %>
+      <p style="margin: 0.35rem 0 0;"><mark>This class is full - you can join the waitlist.</mark></p>
+    <% } %>
+  </div>
+
+  <% if (error) { %><p class="flash error" role="alert"><%= error %></p><% } %>
+
+  <div class="class-booking-panel">
+    <form method="post" action="/class/<%= inst.id %>/book"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="grid">
+        <label>Your name <input name="name" value="<%= form.name || '' %>" placeholder="Jane Chan"></label>
+        <label>Email <input type="email" name="email" required value="<%= form.email || '' %>" placeholder="you@example.com"></label>
+      </div>
+      <label>Referral code (optional)
+        <input type="text" name="ref" value="<%= form.ref || refCode || '' %>" placeholder="REF-XXXXXX">
+      </label>
+      <% if (spotMap && !full) { %>
+        <fieldset class="spot-picker">
+          <legend>Choose your spot <small>(optional - leave blank to auto-assign)</small></legend>
+          <div class="spot-legend" aria-label="Spot status legend">
+            <span class="spot-legend-item"><span class="spot-swatch" aria-hidden="true"></span> Open</span>
+            <span class="spot-legend-item"><span class="spot-swatch is-selected" aria-hidden="true"></span> Selected</span>
+            <span class="spot-legend-item"><span class="spot-swatch is-taken" aria-hidden="true"></span> Taken</span>
+          </div>
+          <div class="spot-stage" aria-hidden="true">Front / Instructor</div>
+          <div class="spot-grid" style="grid-template-columns: repeat(<%= spotMap.layout.cols %>, minmax(4.5rem, 1fr));">
+            <% for (const cell of spotMap.cells) { %>
+              <% if (!cell.active) { %>
+                <div class="spot-aisle" style="grid-row: <%= cell.row %>; grid-column: <%= cell.col %>;" aria-hidden="true"></div>
+              <% } else { %>
+                <label class="spot-cell <%= cell.taken ? 'taken' : 'available' %>" style="grid-row: <%= cell.row %>; grid-column: <%= cell.col %>;">
+                  <input
+                    type="radio"
+                    name="spot_label"
+                    value="<%= cell.label %>"
+                    aria-label="<%= cell.label %> (<%= cell.taken ? 'taken' : 'available' %>)"
+                    <%= cell.taken ? 'disabled' : '' %>
+                    <%= (!cell.taken && selectedSpot === cell.label) ? 'checked' : '' %>
+                  >
+                  <span class="spot-card">
+                    <strong class="spot-label"><%= cell.label %></strong>
+                    <small class="spot-state"><%= cell.taken ? 'Taken' : 'Open' %></small>
+                  </span>
+                </label>
+              <% } %>
             <% } %>
-          <% } %>
-        </div>
-      </fieldset>
-    <% } %>
-    <% if (stripeConfigured && inst.drop_in_price_cents > 0 && !full) { %>
-      <fieldset>
-        <legend>Drop-in payment (if you don't have a pass or membership)</legend>
-        <label>
-          <input type="radio" name="pay_mode" value="online" <%= form.pay_mode === 'online' ? 'checked' : '' %>>
-          Pay online now (Stripe) - <%= fmtMoney(inst.drop_in_price_cents) %>
-        </label>
-        <label>
-          <input type="radio" name="pay_mode" value="manual" <%= form.pay_mode !== 'online' ? 'checked' : '' %>>
-          Pay at studio (cash / FPS) - <%= fmtMoney(inst.drop_in_price_cents) %>
-        </label>
-        <label>Promo code (optional, for drop-in)
-          <input type="text" name="promo_code" value="<%= form.promo_code || '' %>" placeholder="PROMO10">
-        </label>
-      </fieldset>
-    <% } %>
-    <details>
-      <summary>Liability waiver (required for first booking)</summary>
-      <div class="waiver-box"><%- waiverHtml %></div>
-      <label><input type="checkbox" name="waiver_agree" value="1"> I have read and agree to the waiver</label>
-    </details>
-    <button type="submit"><%= full ? 'Join waitlist' : 'Book this class' %></button>
-  </form>
-  <p><small>Already booked with us before? Just use the same email - membership or class-pack credits are applied automatically.</small></p>
+          </div>
+        </fieldset>
+      <% } %>
+      <% if (stripeConfigured && inst.drop_in_price_cents > 0 && !full) { %>
+        <fieldset>
+          <legend>Drop-in payment (if you don't have a pass or membership)</legend>
+          <label>
+            <input type="radio" name="pay_mode" value="online" <%= form.pay_mode === 'online' ? 'checked' : '' %>>
+            Pay online now (Stripe) - <%= fmtMoney(inst.drop_in_price_cents) %>
+          </label>
+          <label>
+            <input type="radio" name="pay_mode" value="manual" <%= form.pay_mode !== 'online' ? 'checked' : '' %>>
+            Pay at studio (cash / FPS) - <%= fmtMoney(inst.drop_in_price_cents) %>
+          </label>
+          <label>Promo code (optional, for drop-in)
+            <input type="text" name="promo_code" value="<%= form.promo_code || '' %>" placeholder="PROMO10">
+          </label>
+        </fieldset>
+      <% } %>
+      <details>
+        <summary>Liability waiver (required for first booking)</summary>
+        <div class="waiver-box"><%- waiverHtml %></div>
+        <label><input type="checkbox" name="waiver_agree" value="1"> I have read and agree to the waiver</label>
+      </details>
+      <button type="submit"><%= full ? 'Join waitlist' : 'Book this class' %></button>
+    </form>
+  </div>
+  <p style="margin-top: 0.9rem; margin-bottom: 0;"><small>Already booked with us before? Just use the same email - membership or class-pack credits are applied automatically.</small></p>
 </article>
 <%- include('../partials/foot') %>
