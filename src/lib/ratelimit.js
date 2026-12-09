@@ -3,16 +3,13 @@
 // Deliberately simple and honest about its limits: counters live in this
 // process's memory, so they reset on restart and are per-process (a
 // multi-instance deployment would need a shared store). Behind a reverse
-// proxy, set TRUST_PROXY=1 so the client IP is read from the first
-// X-Forwarded-For hop; without it the header is ignored (spoofable) and the
-// socket address is used.
+// proxy, set TRUST_PROXY=1 so Express's trust proxy populates req.ip from the
+// trusted proxy chain; without it forwarded headers are ignored (spoofable)
+// and the socket address is used.
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 
 export function clientIp(req, env = process.env) {
-  if (env.TRUST_PROXY) {
-    const xff = req.get('x-forwarded-for');
-    if (xff) return xff.split(',')[0].trim();
-  }
+  if (env.TRUST_PROXY && req.ip) return req.ip;
   return (req.socket && req.socket.remoteAddress) || 'unknown';
 }
 
@@ -81,12 +78,13 @@ export function createRateLimiter({
       res.locals = {
         settings: {}, user: null, flash: null,
         brandColor: '#4f7cac', logoUrl: '', studioWebsite: '',
+        csrfToken: (req.session && req.session.csrf) || '',
         ...res.locals,
       };
       res.set('Retry-After', String(Math.ceil(windowMs / 1000)));
       res.status(429).render('error', {
         title: 'Too many requests',
-        message: message || 'Too many requests from your address — please wait a few minutes and try again.',
+        message: message || 'Too many requests from your address - please wait a few minutes and try again.',
       });
     },
   });

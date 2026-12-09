@@ -112,6 +112,7 @@
 <section id="pending-fees">
   <h4>Pending fees</h4>
   <% if (!pendingFees.length) { %><p><small>None. No pending late-cancel or no-show fees.</small></p><% } else { %>
+  <figure>
   <table>
     <thead><tr><th>Client</th><th>Kind</th><th>Class</th><th>Amount</th><th>Actions</th></tr></thead>
     <tbody>
@@ -136,6 +137,7 @@
     <% } %>
     </tbody>
   </table>
+  </figure>
   <% } %>
 </section>
 

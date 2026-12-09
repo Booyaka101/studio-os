@@ -20,11 +20,11 @@
     <% } %>
   </p>
   <p>
-    <% if (icsUrl) { %><a href="<%= icsUrl %>" role="button" class="outline">Add to calendar (.ics)</a><% } %>
-    <% if (magicUrl) { %><a href="<%= magicUrl %>" role="button" class="outline">My account</a><% } %>
+    <% if (typeof icsUrl !== 'undefined' && icsUrl) { %><a href="<%= icsUrl %>" role="button" class="outline">Add to calendar (.ics)</a><% } %>
+    <% if (typeof magicUrl !== 'undefined' && magicUrl) { %><a href="<%= magicUrl %>" role="button" class="outline">My account</a><% } %>
     <a href="/appointments" role="button" class="outline secondary">All private sessions</a>
   </p>
-  <% if (!magicUrl) { %>
+  <% if (typeof magicUrl === 'undefined' || !magicUrl) { %>
     <p><small>A confirmation email with a calendar invite has been sent to your inbox.</small></p>
   <% } %>
 </article>

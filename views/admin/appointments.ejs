@@ -86,6 +86,7 @@
 <% if (!availability.length) { %>
   <p>No instructor availability windows configured yet.</p>
 <% } else { %>
+  <figure>
   <table>
     <thead>
       <tr>
@@ -112,6 +113,7 @@
       <% } %>
     </tbody>
   </table>
+  </figure>
 <% } %>
 
 <hr>
@@ -120,6 +122,7 @@
 <% if (!appointments.length) { %>
   <p>No private appointments booked yet.</p>
 <% } else { %>
+  <figure>
   <table>
     <thead>
       <tr>
@@ -163,5 +166,6 @@
       <% } %>
     </tbody>
   </table>
+  </figure>
 <% } %>
 <%- include('../partials/foot') %>

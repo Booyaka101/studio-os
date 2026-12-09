@@ -1,7 +1,52 @@
-// Studio branding sanitization and branded HTML email rendering helpers.
+// Studio branding sanitization, safe Markdown, and branded HTML email rendering helpers.
+import { marked } from 'marked';
 import { getSetting } from '../db/index.js';
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const DANGEROUS_TAG_PAIR_RE = /<(script|style|iframe|object|embed|svg|math)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
+const DANGEROUS_TAG_SINGLE_RE = /<\/?(script|style|iframe|object|embed|svg|math)\b[^>]*>/gi;
+const EVENT_HANDLER_ATTR_RE = /\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+const URL_ATTR_RE = /\b(href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+
+const NAMED_ENTITIES = {
+  colon: ':',
+  tab: '\t',
+  newline: '\n',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+};
+
+function decodeHtmlEntities(str) {
+  return String(str ?? '')
+    .replace(/&#(\d+);?/g, (_, dec) => {
+      const code = Number(dec);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&([a-z]+);/gi, (m, name) => NAMED_ENTITIES[name.toLowerCase()] ?? m);
+}
+
+function isSafeMarkdownUrl(rawUrl, attrName) {
+  const decoded = decodeHtmlEntities(rawUrl);
+  // Strip control characters and whitespace that browsers ignore when parsing URL schemes.
+  const compact = decoded.replace(/[\u0000-\u0020\u007f]+/g, '');
+  if (!compact) return false;
+  if (attrName === 'href' && (compact.startsWith('#') || compact.startsWith('?'))) return true;
+  if (compact.startsWith('/') && !compact.startsWith('//') && !compact.startsWith('/\\')) return true;
+  const schemeMatch = compact.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):/);
+  if (schemeMatch) {
+    const scheme = schemeMatch[1].toLowerCase();
+    if (attrName === 'src') return scheme === 'http' || scheme === 'https';
+    return scheme === 'http' || scheme === 'https' || scheme === 'mailto' || scheme === 'tel';
+  }
+  return !compact.startsWith('//');
+}
 
 /**
  * Validate a 6-digit hex color (#rrggbb). Returns lowercase hex or fallback.
@@ -133,6 +178,40 @@ export function renderBrandedEmailHtml({
 </body>
 </html>`;
 }
+
+/**
+ * Render Markdown safely to HTML: blocks raw HTML tags / inline event handlers
+ * and neutralizes javascript:, data:, vbscript:, and unknown URL schemes.
+ */
+export function renderSafeMarkdown(md, markedParse) {
+  const raw = String(md ?? '');
+  if (!raw.trim()) return '';
+
+  let rendered;
+  if (typeof markedParse === 'function') {
+    rendered = markedParse(raw.replace(/</g, '&lt;'));
+  } else {
+    const renderer = new marked.Renderer();
+    renderer.html = ({ text }) => escapeHtml(text);
+    rendered = marked.parse(raw, { renderer });
+  }
+
+  return String(rendered ?? '')
+    .replace(DANGEROUS_TAG_PAIR_RE, '')
+    .replace(DANGEROUS_TAG_SINGLE_RE, '')
+    .replace(/<[^>]+>/g, (tag) =>
+      tag
+        .replace(EVENT_HANDLER_ATTR_RE, '')
+        .replace(URL_ATTR_RE, (full, attr, qDouble, qSingle, unquoted) => {
+          const val = qDouble ?? qSingle ?? unquoted ?? '';
+          const lowerAttr = attr.toLowerCase();
+          if (isSafeMarkdownUrl(val, lowerAttr)) return full;
+          return lowerAttr === 'href' ? `${attr}="#"` : `${attr}=""`;
+        })
+    );
+}
+
+export const buildBrandedEmailHtml = renderBrandedEmailHtml;
 
 /**
  * Attach branded HTML rendering to a plain-text email template { subject, text }.

@@ -535,7 +535,7 @@ test('admin: Mindbody import page dry-run previews, real run writes, re-run upda
   const csv = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'mindbody-clients.csv'), 'utf8');
   const dry = await agent.post('/admin/import').type('form').send({ kind: 'clients', dry_run: '1', csv, _csrf });
   assert.equal(dry.status, 200);
-  assert.match(dry.text, /dry run — nothing written/);
+  assert.match(dry.text, /dry run - nothing written/);
   assert.equal(db.prepare('SELECT COUNT(*) c FROM clients').get().c, 0);
 
   const real = await agent.post('/admin/import').type('form').send({ kind: 'clients', csv, _csrf });

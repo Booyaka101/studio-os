@@ -14,6 +14,7 @@
 
 <section>
   <h4>Consolidated multi-stream revenue (last 6 months)</h4>
+  <figure>
   <table>
     <thead>
       <tr>
@@ -43,10 +44,12 @@
     <% if (!consolidatedRevenue.length) { %><tr><td colspan="8">No consolidated revenue recorded yet.</td></tr><% } %>
     </tbody>
   </table>
+  </figure>
 </section>
 
 <section>
   <h4>Revenue by month <a href="/admin/reports.csv?report=revenue" role="button" class="slim outline">CSV</a></h4>
+  <figure>
   <table>
     <thead><tr><th>Month</th><th>Total</th><th>Drop-ins</th><th>Packs</th><th>Memberships</th><th>Payments</th></tr></thead>
     <tbody>
@@ -63,9 +66,11 @@
     <% if (!revenue.length) { %><tr><td colspan="6">No paid payments yet.</td></tr><% } %>
     </tbody>
   </table>
+  </figure>
 </section>
 <section>
   <h4>Attendance by class type <a href="/admin/reports.csv?report=attendance" role="button" class="slim outline">CSV</a></h4>
+  <figure>
   <table>
     <thead><tr><th>Class type</th><th>Attended</th><th>No-shows</th><th>Booked (upcoming)</th><th>Total</th></tr></thead>
     <tbody>
@@ -75,6 +80,7 @@
     <% if (!attendance.length) { %><tr><td colspan="5">No bookings yet.</td></tr><% } %>
     </tbody>
   </table>
+  </figure>
 </section>
 <section>
   <h4>Instructor teaching &amp; payouts <a href="/admin/reports.csv?report=payouts&amp;month=<%= encodeURIComponent(payouts.month) %>" role="button" class="slim outline">CSV</a></h4>
@@ -84,6 +90,7 @@
       <button class="slim outline">Show</button>
     </label>
   </form>
+  <figure>
   <table>
     <thead>
       <tr>
@@ -127,5 +134,6 @@
     </tfoot>
     <% } %>
   </table>
+  </figure>
 </section>
 <%- include('../partials/foot') %>

@@ -34,6 +34,7 @@ import instructorRoutes from './routes/instructor.js';
 import webhookRoutes from './routes/webhooks.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const VALID_HOST_RE = /^(?:[a-zA-Z0-9.-]+|\[[0-9a-fA-F:]+\])(?::\d{1,5})?$/;
 
 /**
  * Build the Express app. Dependencies are injectable for tests:
@@ -55,6 +56,10 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
     app.set('trust proxy', Number.isInteger(n) && n > 0 ? n : env.TRUST_PROXY);
   }
 
+  if (env.NODE_ENV === 'production' && !env.BASE_URL) {
+    console.warn('[security] BASE_URL is unset in production; set BASE_URL to prevent Host-header poisoning in magic links and redirects.');
+  }
+
   const services = {
     db,
     mailer: mailer || createMailer({ env }),
@@ -63,12 +68,16 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
     now,
     totp: createTotpService({ db, env, now }),
     baseUrl(req) {
-      return env.BASE_URL || `${req.protocol}://${req.get('host')}`;
+      if (env.BASE_URL) return env.BASE_URL;
+      const rawHost = String(req.get('host') || '').trim();
+      const safeHost = VALID_HOST_RE.test(rawHost) ? rawHost : 'localhost';
+      const proto = req.protocol === 'https' ? 'https' : 'http';
+      return `${proto}://${safeHost}`;
     },
   };
   app.locals.services = services;
 
-  // Stripe webhook needs the raw body for signature verification — mount
+  // Stripe webhook needs the raw body for signature verification - mount
   // before any body parser.
   app.use('/webhooks/stripe', express.raw({ type: '*/*' }), webhookRoutes(services));
 
@@ -151,6 +160,8 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
     res.locals.currentPath = req.path;
     res.locals.flash = req.session ? req.session.flash : null;
     if (req.session) delete req.session.flash;
+    if (req.session && !req.session.csrf) req.session.csrf = crypto.randomBytes(24).toString('hex');
+    res.locals.csrfToken = (req.session && req.session.csrf) || '';
     next();
   });
 
@@ -159,11 +170,11 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
   const RL_WINDOW = 15 * 60 * 1000;
   app.post('/magic-link', createRateLimiter({
     windowMs: RL_WINDOW, max: 5, env, now,
-    message: 'Too many link requests — please wait 15 minutes and try again.',
+    message: 'Too many link requests - please wait 15 minutes and try again.',
   }));
   app.post('/admin/login', createRateLimiter({
     windowMs: RL_WINDOW, max: 10, env, now,
-    message: 'Too many login attempts — please wait 15 minutes and try again.',
+    message: 'Too many login attempts - please wait 15 minutes and try again.',
   }));
   app.post(['/admin/login/verify', '/staff/security/setup', '/staff/security/cancel', '/staff/security/enable',
     '/staff/security/disable', '/staff/security/regenerate'], createRateLimiter({
@@ -172,7 +183,7 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
   }));
   app.post(['/class/:id/book', '/buy/pack/:id', '/buy/membership/:id'], createRateLimiter({
     windowMs: RL_WINDOW, max: 30, env, now,
-    message: 'Too many booking attempts from your address — please wait a few minutes and try again.',
+    message: 'Too many booking attempts from your address - please wait a few minutes and try again.',
   }));
   app.post('/workshops/:id/register', createRateLimiter({
     windowMs: RL_WINDOW, max: 30, env, now,
@@ -193,7 +204,7 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
 
   // CSRF protection: a random per-session token lives in the signed cookie
   // session and must be echoed back (hidden `_csrf` input or `x-csrf-token`
-  // header) on every state-changing request. /webhooks/stripe is exempt — it
+  // header) on every state-changing request. /webhooks/stripe is exempt - it
   // is mounted before this middleware and authenticated by Stripe signature.
   app.use((req, res, next) => {
     if (!req.session.csrf) req.session.csrf = crypto.randomBytes(24).toString('hex');
@@ -257,6 +268,7 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
       smsConfigured: services.sms.twilioConfigured,
       refCode: '',
       currentPath: '',
+      csrfToken: (req.session && req.session.csrf) || '',
       ...res.locals,
     };
     const status = err.status >= 400 && err.status < 500 ? err.status : 500;
