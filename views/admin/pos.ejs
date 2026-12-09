@@ -29,7 +29,7 @@
         <% for (const p of activeProducts) { %>
           <button
             type="button"
-            class="outline pos-tile"
+            class="pos-tile"
             data-product-id="<%= p.id %>"
             data-name="<%= p.name %>"
             data-sku="<%= p.sku %>"
@@ -144,6 +144,7 @@
 
     <% if (products.length) { %>
       <h5>Current inventory</h5>
+      <figure>
       <table>
         <thead>
           <tr>
@@ -190,6 +191,7 @@
           <% } %>
         </tbody>
       </table>
+      </figure>
     <% } %>
   </article>
 </details>
@@ -203,6 +205,7 @@
   <% if (!sales.length) { %>
     <p>No retail sales recorded yet.</p>
   <% } else { %>
+    <figure>
     <table>
       <thead>
         <tr>
@@ -249,6 +252,7 @@
         <% } %>
       </tbody>
     </table>
+    </figure>
   <% } %>
 </section>
 

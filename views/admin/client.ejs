@@ -196,7 +196,7 @@
     <h5>Memberships</h5>
     <% if (!memberships.length) { %><p><small>None.</small></p><% } %>
     <% for (const m of memberships) { %>
-      <p class="slim-row"><%= m.plan_name %> - <%= m.status %> ·
+      <div class="slim-row"><%= m.plan_name %> - <%= m.status %> ·
         <%= m.unlimited ? 'unlimited' : `${m.credits_used_this_cycle}/${m.credits_per_month} used` %>
         <% if (m.status === 'active') { %>
         <form method="post" action="/admin/clients/<%= clientInfo.id %>/memberships" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -210,17 +210,17 @@
           <button name="status" value="active" class="slim outline">Resume</button>
         </form>
         <% } %>
-      </p>
+      </div>
     <% } %>
   </section>
   <section>
     <h5>Payments</h5>
     <% if (!payments.length) { %><p><small>None.</small></p><% } %>
     <% for (const p of payments) { %>
-      <p class="slim-row"><%= fmtDt(p.created_at) %> · <%= fmtMoney(p.amount_cents) %> · <%= p.what %> (<%= p.method %>)
+      <div class="slim-row"><%= fmtDt(p.created_at) %> · <%= fmtMoney(p.amount_cents) %> · <%= p.what %> (<%= p.method %>)
       <% if (p.status === 'pending') { %><mark>pending</mark>
         <form method="post" action="/admin/payments/<%= p.id %>/paid" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="slim">Mark paid</button></form>
-      <% } %></p>
+      <% } %></div>
     <% } %>
   </section>
 </div>
@@ -260,9 +260,9 @@
   <% if (!timeline.length) { %>
     <p class="empty-state"><small>No activity recorded yet.</small></p>
   <% } else { %>
-    <ul class="timeline-list" style="list-style:none;padding-left:0;">
+    <ul class="timeline-list">
     <% for (const ev of timeline) { %>
-      <li style="padding:0.45rem 0;border-bottom:1px solid rgba(15,23,42,0.08);display:flex;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;">
+      <li>
         <div>
           <span class="badge badge-muted"><%= ev.kind %></span>
           <strong><% if (ev.href) { %><a href="<%= ev.href %>"><%= ev.title %></a><% } else { %><%= ev.title %><% } %></strong>

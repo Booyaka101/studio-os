@@ -1,5 +1,5 @@
 <%- include('../partials/head') %>
-<h3>Schedule — next 14 days</h3>
+<h3>Schedule - next 14 days</h3>
 <details>
   <summary role="button" class="outline">Add one-off class</summary>
   <form method="post" action="/admin/schedule"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -10,7 +10,7 @@
         </select>
       </label>
       <label>Instructor
-        <select name="instructor_id"><option value="">—</option>
+        <select name="instructor_id"><option value="">-</option>
           <% for (const i of instructors) { %><option value="<%= i.id %>"><%= i.name %></option><% } %>
         </select>
       </label>

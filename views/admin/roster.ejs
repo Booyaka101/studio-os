@@ -8,6 +8,7 @@
 </hgroup>
 <% if (inst.notes) { %><p><small><%= inst.notes %></small></p><% } %>
 <% const hasSpots = Boolean(spotMap || roster.some((b) => b.spot_label)); %>
+<figure>
 <table>
   <thead><tr><th>Client</th><% if (hasSpots) { %><th>Spot</th><% } %><th>Paid with</th><th>Status</th><th>Actions</th></tr></thead>
   <tbody>
@@ -37,6 +38,7 @@
   <% if (!roster.length) { %><tr><td colspan="<%= hasSpots ? 5 : 4 %>">No bookings yet.</td></tr><% } %>
   </tbody>
 </table>
+</figure>
 <% if (waitlist.length) { %>
   <h5>Waitlist (<%= waitlist.length %>)</h5>
   <ol>
@@ -61,7 +63,7 @@
     <div class="grid">
       <label>Capacity <input type="number" name="capacity" min="1" required value="<%= inst.capacity %>"></label>
       <label>Instructor
-        <select name="instructor_id"><option value="">—</option>
+        <select name="instructor_id"><option value="">-</option>
           <% for (const i of instructors) { %><option value="<%= i.id %>" <%= i.id === inst.instructor_id ? 'selected' : '' %>><%= i.name %></option><% } %>
         </select>
       </label>

@@ -92,11 +92,13 @@
       Recent SMS (30d): <strong><%= typeof recentSmsCount !== 'undefined' ? recentSmsCount : 0 %></strong>
     </small></p>
   </article>
+  <% if (user && user.role === 'owner') { %>
   <article>
     <h5>Backup</h5>
     <p><small>Downloads a consistent snapshot of the SQLite database (VACUUM INTO).</small></p>
     <a href="/admin/backup" role="button" class="outline">Download backup</a>
   </article>
+  <% } %>
 </div>
 <% if (user && user.role === 'owner') { %>
 <article>

@@ -11,6 +11,7 @@
       <p>No open substitute requests right now.</p>
     </article>
   <% } else { %>
+    <figure>
     <table>
       <thead>
         <tr><th>When</th><th>Class</th><th>Requested by</th><th>Note</th><th>Actions</th></tr>
@@ -47,6 +48,7 @@
       <% } %>
       </tbody>
     </table>
+    </figure>
   <% } %>
 </section>
 
@@ -55,6 +57,7 @@
   <% if (!history.length) { %>
     <p><small>No resolved substitute requests yet.</small></p>
   <% } else { %>
+    <figure>
     <table>
       <thead>
         <tr><th>When</th><th>Class</th><th>Requested by</th><th>Status</th><th>Covered by</th><th>Note</th><th>Resolved</th></tr>
@@ -82,6 +85,7 @@
       <% } %>
       </tbody>
     </table>
+    </figure>
   <% } %>
 </section>
 <%- include('../partials/foot') %>

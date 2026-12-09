@@ -23,14 +23,14 @@ You can also use the CLI: <code>npm run import-mindbody -- --clients file.csv --
 </form>
 <% if (result) { %>
 <article>
-  <h5>Result<%= dryRun ? ' (dry run — nothing written)' : '' %></h5>
+  <h5>Result<%= dryRun ? ' (dry run - nothing written)' : '' %></h5>
   <p><strong><%= result.created %></strong> created · <strong><%= result.updated %></strong> updated · <strong><%= result.skipped %></strong> skipped
   <% if (result.clientsCreated) { %> · <%= result.clientsCreated %> clients auto-created<% } %></p>
   <details>
     <summary>Row-by-row detail</summary>
     <ul>
     <% for (const row of result.rows.slice(0, 200)) { %>
-      <li><code><%= row.action %></code> <%= row.email || '' %> <%= row.name || row.passName || '' %> <%= row.reason ? `— ${row.reason}` : '' %></li>
+      <li><code><%= row.action %></code> <%= row.email || '' %> <%= row.name || row.passName || '' %> <%= row.reason ? `- ${row.reason}` : '' %></li>
     <% } %>
     </ul>
   </details>

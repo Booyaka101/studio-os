@@ -3,7 +3,7 @@
   <% if (result.waitlisted) { %>
     <h2>You're on the waitlist</h2>
     <p><strong><%= inst.class_name %></strong> on <%= fmtDt(inst.starts_at) %> is currently full.
-       You're #<%= waitlistPosition %> in line — if a spot opens we'll book you in automatically<%= smtpConfigured ? ' and email you' : '' %>.</p>
+       You're #<%= waitlistPosition %> in line - if a spot opens we'll book you in automatically<%= smtpConfigured ? ' and email you' : '' %>.</p>
   <% } else { %>
     <h2>You're booked!</h2>
     <p><strong><%= inst.class_name %></strong> · <%= fmtDt(inst.starts_at) %></p>
@@ -24,7 +24,7 @@
       <a href="<%= magicUrl %>" role="button" class="outline">My bookings</a>
       <% if (icsUrl) { %><a href="<%= icsUrl %>" role="button" class="outline">Add to calendar (.ics)</a><% } %>
     </p>
-    <p><small>Save that link — it's your personal booking manager (valid 7 days; you can request a new one from “My bookings” in the menu).</small></p>
+    <p><small>Save that link - it's your personal booking manager (valid 7 days; you can request a new one from “My bookings” in the menu).</small></p>
   <% } else { %>
     <p>A confirmation email with a link to manage or cancel your booking is on its way.</p>
   <% } %>

@@ -13,7 +13,7 @@
       </label>
       <label>Instructor
         <select name="instructor_id">
-          <option value="">—</option>
+          <option value="">-</option>
           <% for (const i of instructors) { %><option value="<%= i.id %>"><%= i.name %></option><% } %>
         </select>
       </label>
@@ -56,7 +56,7 @@
         </label>
         <label>Instructor
           <select name="instructor_id">
-            <option value="">—</option>
+            <option value="">-</option>
             <% for (const i of instructors) { %><option value="<%= i.id %>" <%= i.id === rule.instructor_id ? 'selected' : '' %>><%= i.name %></option><% } %>
           </select>
         </label>
