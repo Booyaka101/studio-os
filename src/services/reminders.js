@@ -7,6 +7,7 @@ import { normalizePhone, smsTemplates } from './sms.js';
 import { buildBookingIcs, instanceFromBookingRow } from '../lib/ics.js';
 import { localDateStr, addDays, formatInTz, resolveNow } from '../lib/time.js';
 import { withBrandedHtml } from '../lib/branding.js';
+import { runLifecycleAutomations } from './campaigns.js';
 
 async function trySend(mailer, payload) {
   try {
@@ -33,7 +34,11 @@ async function trySendSms(sms, payload) {
  * Options: { mailer?, sms?, baseUrl?, now? } where `now` may be a Date, ISO string, ms, or () => Date|number.
  */
 export async function runReminders(db, { mailer, sms, baseUrl = '', now } = {}) {
-  if (!mailer && !sms) return { classReminders: 0, passReminders: 0 };
+  if (!mailer && !sms) {
+    const empty = { classReminders: 0, passReminders: 0 };
+    Object.defineProperty(empty, 'automationsSent', { value: 0, enumerable: false, configurable: true, writable: true });
+    return empty;
+  }
 
   const nowDate = resolveNow(now);
   const nowMs = nowDate.getTime();
@@ -209,6 +214,14 @@ export async function runReminders(db, { mailer, sms, baseUrl = '', now } = {}) 
     }
   }
 
+  let automationsSent = 0;
+  try {
+    const autoRes = await runLifecycleAutomations(db, { mailer, sms, baseUrl, now: nowDate });
+    automationsSent = autoRes.total || 0;
+  } catch (err) {
+    console.error('[reminders] lifecycle automations failed:', err.message);
+  }
+
   if (classReminders > 0 || passReminders > 0 || smsReminders > 0) {
     const detail = sms
       ? `class:${classReminders} pass:${passReminders} sms:${smsReminders}`
@@ -216,9 +229,17 @@ export async function runReminders(db, { mailer, sms, baseUrl = '', now } = {}) 
     audit(db, 'system', 'reminders_sent', detail);
   }
 
-  return sms
+  const result = sms
     ? { classReminders, passReminders, smsReminders }
     : { classReminders, passReminders };
+  if (automationsSent > 0) {
+    result.automationsSent = automationsSent;
+  } else {
+    Object.defineProperty(result, 'automationsSent', {
+      value: 0, enumerable: false, configurable: true, writable: true,
+    });
+  }
+  return result;
 }
 
 /** Run reminders immediately when setup is complete and on a recurring unref'd interval. */
@@ -228,9 +249,9 @@ export function startReminderScheduler(db, { mailer, sms, baseUrl = '', interval
     if (running || getSetting(db, 'setup_complete', '0') !== '1') return;
     running = true;
     runReminders(db, { mailer, sms, baseUrl, now })
-      .then(({ classReminders, passReminders, smsReminders = 0 }) => {
-        if (classReminders || passReminders || smsReminders) {
-          console.log(`[reminders] sent ${classReminders} class, ${passReminders} pass, ${smsReminders} sms reminder(s)`);
+      .then(({ classReminders, passReminders, smsReminders = 0, automationsSent = 0 }) => {
+        if (classReminders || passReminders || smsReminders || automationsSent) {
+          console.log(`[reminders] sent ${classReminders} class, ${passReminders} pass, ${smsReminders} sms, ${automationsSent} automation(s)`);
         }
       })
       .catch((err) => console.error('[reminders] failed:', err.message))

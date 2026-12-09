@@ -22,6 +22,7 @@ const MIGRATIONS = [
   { version: 13, file: '013-sms-reminders.sql' },
   { version: 14, file: '014-fees-portal.sql' },
   { version: 15, file: '015-growth-crm.sql' },
+  { version: 18, file: '018-campaigns.sql' },
 ];
 
 const DEFAULT_SETTINGS = {
@@ -44,6 +45,11 @@ const DEFAULT_SETTINGS = {
   studio_website: '',
   logo_url: '',
   referral_reward_credits: '1',
+  auto_welcome_enabled: '1',
+  auto_winback_enabled: '1',
+  auto_winback_days: '21',
+  auto_winback_promo: '',
+  auto_milestone_enabled: '1',
 };
 
 /**

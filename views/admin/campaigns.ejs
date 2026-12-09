@@ -1,0 +1,197 @@
+<%- include('../partials/head') %>
+<h3>Campaigns &amp; Lifecycle Marketing</h3>
+
+<div class="grid">
+  <article>
+    <header><strong>Send broadcast campaign</strong></header>
+    <form method="post" action="/admin/campaigns/send"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="grid">
+        <label>Audience segment
+          <select name="segment" id="campaign-segment">
+            <option value="all">All clients</option>
+            <option value="active_members">Active members &amp; pass holders</option>
+            <option value="at_risk">At-risk regulars</option>
+            <option value="low_credits">Low credits (1-2 remaining)</option>
+            <option value="tag">By client tag</option>
+            <option value="no_waiver">Missing signed waiver</option>
+          </select>
+        </label>
+        <label>Segment detail (tag or days)
+          <input type="text" name="segment_value" id="campaign-segment-value" list="campaign-tags-list" placeholder="e.g. Prenatal or 21">
+          <datalist id="campaign-tags-list">
+            <% for (const t of allTags) { %>
+              <option value="<%= t %>"></option>
+            <% } %>
+          </datalist>
+        </label>
+        <label>Channel
+          <select name="channel" id="campaign-channel">
+            <option value="email">Email</option>
+            <option value="sms">SMS</option>
+            <option value="both">Email + SMS</option>
+          </select>
+        </label>
+      </div>
+
+      <p>
+        <small>
+          Reachable recipients (respecting opt-ins):
+          <strong id="recipient-preview-count"><%= initialCount %></strong>
+        </small>
+      </p>
+
+      <div class="grid">
+        <label>Subject
+          <input type="text" name="subject" required placeholder="Spring schedule update at {{studio_name}}">
+        </label>
+        <label>Promo code token (optional)
+          <input type="text" name="promo_code" placeholder="SPRING20" style="text-transform: uppercase;">
+        </label>
+      </div>
+
+      <label>Message body (Markdown)
+        <textarea name="body_markdown" rows="6" required placeholder="Hi {{first_name}},&#10;&#10;We added new classes this week at {{studio_name}}!"></textarea>
+        <small>Tokens: <code>{{first_name}}</code>, <code>{{studio_name}}</code>, <code>{{promo_code}}</code></small>
+      </label>
+
+      <label>SMS message (optional)
+        <textarea name="sms_text" rows="2" maxlength="320" placeholder="Short SMS copy for SMS or Both (defaults to plain summary of body)"></textarea>
+      </label>
+
+      <button type="submit">Send campaign now</button>
+    </form>
+  </article>
+
+  <article>
+    <header><strong>Automated lifecycle marketing</strong></header>
+    <form method="post" action="/admin/campaigns/automations"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <fieldset>
+        <label>
+          <input type="checkbox" name="auto_welcome_enabled" value="1" role="switch" <%= automations.auto_welcome_enabled === '1' ? 'checked' : '' %>>
+          Welcome message (first attended class within 48h)
+        </label>
+        <label>
+          <input type="checkbox" name="auto_winback_enabled" value="1" role="switch" <%= automations.auto_winback_enabled === '1' ? 'checked' : '' %>>
+          Win-back message (at-risk regulars, once per 60-day cycle)
+        </label>
+        <label>
+          <input type="checkbox" name="auto_milestone_enabled" value="1" role="switch" <%= automations.auto_milestone_enabled === '1' ? 'checked' : '' %>>
+          Milestone celebration (10, 25, 50, 100 attended classes)
+        </label>
+      </fieldset>
+
+      <div class="grid">
+        <label>Win-back inactive days
+          <input type="number" name="auto_winback_days" min="1" max="365" required value="<%= automations.auto_winback_days %>">
+        </label>
+        <label>Win-back promo code (optional)
+          <input type="text" name="auto_winback_promo" value="<%= automations.auto_winback_promo %>" placeholder="COMEBACK15" style="text-transform: uppercase;">
+        </label>
+      </div>
+
+      <button type="submit" class="outline">Save automation settings</button>
+    </form>
+
+    <hr>
+    <p><small>Automations run automatically on the reminder scheduler, or you can trigger a pass manually right now.</small></p>
+    <form method="post" action="/admin/campaigns/run-automations"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <button type="submit" class="secondary outline">Run automations now</button>
+    </form>
+  </article>
+</div>
+
+<article>
+  <header><strong>Past campaigns</strong></header>
+  <table>
+    <thead>
+      <tr>
+        <th>Sent</th>
+        <th>Subject</th>
+        <th>Segment</th>
+        <th>Channel</th>
+        <th>Delivered</th>
+        <th>Status</th>
+        <th>By</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% for (const c of campaigns) { %>
+        <tr>
+          <td><%= c.sent_at ? fmtDt(c.sent_at) : fmtDt(c.created_at) %></td>
+          <td><strong><%= c.subject %></strong></td>
+          <td><%= c.segment %><%= c.segment_value ? ` (${c.segment_value})` : '' %></td>
+          <td><%= c.channel %></td>
+          <td><%= c.sent_count %> / <%= c.recipient_count %></td>
+          <td><span class="badge"><%= c.status %></span></td>
+          <td><%= c.created_by || '-' %></td>
+        </tr>
+      <% } %>
+      <% if (!campaigns.length) { %>
+        <tr><td colspan="7">No campaigns sent yet.</td></tr>
+      <% } %>
+    </tbody>
+  </table>
+</article>
+
+<% if (recentRuns.length) { %>
+<article>
+  <header><strong>Recent lifecycle automation runs</strong></header>
+  <table>
+    <thead>
+      <tr>
+        <th>Sent</th>
+        <th>Kind</th>
+        <th>Client</th>
+        <th>Trigger</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% for (const run of recentRuns) { %>
+        <tr>
+          <td><%= fmtDt(run.sent_at) %></td>
+          <td><span class="badge badge-muted"><%= run.kind %></span></td>
+          <td><a href="/admin/clients/<%= run.client_id %>"><%= run.client_name %></a></td>
+          <td><code><%= run.trigger_key %></code></td>
+        </tr>
+      <% } %>
+    </tbody>
+  </table>
+</article>
+<% } %>
+
+<script>
+(function () {
+  var segEl = document.getElementById('campaign-segment');
+  var valEl = document.getElementById('campaign-segment-value');
+  var chanEl = document.getElementById('campaign-channel');
+  var countEl = document.getElementById('recipient-preview-count');
+  if (!segEl || !valEl || !chanEl || !countEl) return;
+
+  var timer = null;
+  function refreshCount() {
+    var params = new URLSearchParams({
+      segment: segEl.value,
+      segment_value: valEl.value.trim(),
+      channel: chanEl.value,
+    });
+    fetch('/admin/campaigns/preview-count?' + params.toString(), {
+      headers: { Accept: 'application/json' },
+    })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (data && typeof data.count === 'number') {
+          countEl.textContent = String(data.count);
+        }
+      })
+      .catch(function () {});
+  }
+
+  segEl.addEventListener('change', refreshCount);
+  chanEl.addEventListener('change', refreshCount);
+  valEl.addEventListener('input', function () {
+    clearTimeout(timer);
+    timer = setTimeout(refreshCount, 150);
+  });
+})();
+</script>
+<%- include('../partials/foot') %>
