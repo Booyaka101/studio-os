@@ -196,8 +196,9 @@ export function recordRetailSale(db, {
   }
 
   const normalizedItems = normalizeSaleItems(items);
-  const resolvedClientId = clientId ? Number(clientId) : null;
-  if (resolvedClientId !== null && (!Number.isInteger(resolvedClientId) || resolvedClientId <= 0)) {
+  const hasClientId = clientId !== undefined && clientId !== null && String(clientId).trim() !== '';
+  const resolvedClientId = hasClientId ? Number(clientId) : null;
+  if (hasClientId && (!Number.isInteger(resolvedClientId) || resolvedClientId <= 0)) {
     throw new PosError('client_not_found', 'Selected client was not found.');
   }
 
@@ -324,7 +325,26 @@ export function refundRetailSale(db, saleId, staffEmail = '') {
       restockStmt.run(item.qty, item.product_id);
     }
 
-    audit(db, String(staffEmail || '').trim(), 'pos_refund', `retail_sale:${id}`);
+    const cleanStaff = String(staffEmail || '').trim();
+    if (existing.gift_card_id && existing.gift_card_applied_cents > 0) {
+      const card = db.prepare('SELECT id, status FROM gift_cards WHERE id = ?').get(existing.gift_card_id);
+      if (card && card.status !== 'void') {
+        db.prepare(
+          `UPDATE gift_cards
+           SET balance_cents = balance_cents + ?,
+               status = CASE WHEN status = 'redeemed' THEN 'active' ELSE status END
+           WHERE id = ? AND status != 'void'`
+        ).run(existing.gift_card_applied_cents, existing.gift_card_id);
+        audit(
+          db,
+          cleanStaff,
+          'gift_card_refund',
+          `gift_card:${existing.gift_card_id} retail_sale:${id} amount:${existing.gift_card_applied_cents}`
+        );
+      }
+    }
+
+    audit(db, cleanStaff, 'pos_refund', `retail_sale:${id}`);
     return { refunded: true, alreadyRefunded: false, sale: getSaleWithItems(db, id) };
   })();
 }

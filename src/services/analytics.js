@@ -230,6 +230,11 @@ export function tableExists(db, table) {
   );
 }
 
+function columnExists(db, table, column) {
+  if (!tableExists(db, table)) return false;
+  return db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
+}
+
 function parseTsMs(ts) {
   if (!ts) return NaN;
   const s = String(ts).trim();
@@ -267,6 +272,11 @@ function collectPaidRevenueRows(db, {
     }
   };
 
+  const hasGiftApplied = columnExists(db, 'retail_sales', 'gift_card_applied_cents');
+  const retailNetExpr = includeGiftCards && hasGiftApplied
+    ? 'MAX(0, total_cents - COALESCE(gift_card_applied_cents, 0))'
+    : 'total_cents';
+
   if (hasRange) {
     pushQuery(
       'classes',
@@ -277,21 +287,21 @@ function collectPaidRevenueRows(db, {
     pushQuery(
       'workshops',
       `SELECT created_at AS ts, amount_cents FROM workshop_registrations
-       WHERE payment_status = 'paid' AND status != 'cancelled' AND created_at >= ? AND created_at <= ?`,
+       WHERE payment_status = 'paid' AND created_at >= ? AND created_at <= ?`,
       [sqlMin, sqlMax]
     );
     if (tableExists(db, 'appointments')) {
       pushQuery(
         'appointments',
         `SELECT created_at AS ts, amount_cents FROM appointments
-         WHERE payment_status = 'paid' AND status != 'cancelled' AND created_at >= ? AND created_at <= ?`,
+         WHERE payment_status = 'paid' AND created_at >= ? AND created_at <= ?`,
         [sqlMin, sqlMax]
       );
     }
     if (tableExists(db, 'retail_sales')) {
       pushQuery(
         'retail',
-        `SELECT created_at AS ts, total_cents AS amount_cents FROM retail_sales
+        `SELECT created_at AS ts, ${retailNetExpr} AS amount_cents FROM retail_sales
          WHERE status = 'paid' AND created_at >= ? AND created_at <= ?`,
         [sqlMin, sqlMax]
       );
@@ -308,18 +318,18 @@ function collectPaidRevenueRows(db, {
     pushQuery('classes', "SELECT created_at AS ts, amount_cents FROM payments WHERE status = 'paid'");
     pushQuery(
       'workshops',
-      "SELECT created_at AS ts, amount_cents FROM workshop_registrations WHERE payment_status = 'paid' AND status != 'cancelled'"
+      "SELECT created_at AS ts, amount_cents FROM workshop_registrations WHERE payment_status = 'paid'"
     );
     if (tableExists(db, 'appointments')) {
       pushQuery(
         'appointments',
-        "SELECT created_at AS ts, amount_cents FROM appointments WHERE payment_status = 'paid' AND status != 'cancelled'"
+        "SELECT created_at AS ts, amount_cents FROM appointments WHERE payment_status = 'paid'"
       );
     }
     if (tableExists(db, 'retail_sales')) {
       pushQuery(
         'retail',
-        "SELECT created_at AS ts, total_cents AS amount_cents FROM retail_sales WHERE status = 'paid'"
+        `SELECT created_at AS ts, ${retailNetExpr} AS amount_cents FROM retail_sales WHERE status = 'paid'`
       );
     }
     if (includeGiftCards) {
@@ -657,7 +667,7 @@ export function clientTimeline(db, clientId, { limit = 40 } = {}) {
      WHERE wr.client_id = ?`
   ).all(id);
   for (const w of workshops) {
-    if (w.payment_status === 'paid' && w.status !== 'cancelled') {
+    if (w.payment_status === 'paid') {
       lifetimeSpendCents += w.amount_cents || 0;
     }
     events.push({
@@ -681,7 +691,7 @@ export function clientTimeline(db, clientId, { limit = 40 } = {}) {
        WHERE a.client_id = ?`
     ).all(id);
     for (const a of appts) {
-      if (a.payment_status === 'paid' && a.status !== 'cancelled') {
+      if (a.payment_status === 'paid') {
         lifetimeSpendCents += a.amount_cents || 0;
       }
       events.push({
