@@ -24,6 +24,7 @@ const MIGRATIONS = [
   { version: 15, file: '015-growth-crm.sql' },
   { version: 16, file: '016-appointments.sql' },
   { version: 17, file: '017-retail-pos.sql' },
+  { version: 18, file: '018-campaigns.sql' },
 ];
 
 const DEFAULT_SETTINGS = {
@@ -46,6 +47,11 @@ const DEFAULT_SETTINGS = {
   studio_website: '',
   logo_url: '',
   referral_reward_credits: '1',
+  auto_welcome_enabled: '1',
+  auto_winback_enabled: '1',
+  auto_winback_days: '21',
+  auto_winback_promo: '',
+  auto_milestone_enabled: '1',
 };
 
 /**
