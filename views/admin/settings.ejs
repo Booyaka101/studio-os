@@ -18,18 +18,64 @@
     </label>
   </div>
   <div class="grid">
+    <label>Late-cancel fee (<%= currency %>, 0 to disable)
+      <input type="number" name="late_cancel_fee" min="0" step="0.01" value="<%= ((Number(settings.late_cancel_fee_cents) || 0) / 100).toFixed(2) %>">
+    </label>
+    <label>No-show fee (<%= currency %>, 0 to disable)
+      <input type="number" name="no_show_fee" min="0" step="0.01" value="<%= ((Number(settings.no_show_fee_cents) || 0) / 100).toFixed(2) %>">
+    </label>
+  </div>
+  <div class="grid">
     <label>Class reminder (hours before, 0 to disable)
       <input type="number" name="reminder_hours_before" min="0" value="<%= settings.reminder_hours_before %>">
     </label>
+    <label>SMS class reminder (hours before, 0 to disable)
+      <input type="number" name="sms_reminder_hours_before" min="0" value="<%= settings.sms_reminder_hours_before %>">
+    </label>
     <label>Pass expiry notice (days before, 0 to disable)
       <input type="number" name="pass_expiry_notice_days" min="0" value="<%= settings.pass_expiry_notice_days %>">
+    </label>
+    <label>Referral reward credits (0 to disable)
+      <input type="number" name="referral_reward_credits" min="0" value="<%= settings.referral_reward_credits ?? '1' %>">
     </label>
   </div>
   <label>Waiver text (Markdown)
     <textarea name="waiver_markdown" rows="8"><%= settings.waiver_markdown %></textarea>
   </label>
+  <fieldset>
+    <legend><strong>Branding</strong></legend>
+    <div class="grid">
+      <label>Brand color
+        <input type="color" name="brand_color" value="<%= brandColor %>">
+      </label>
+      <label>Studio tagline
+        <input name="studio_tagline" value="<%= settings.studio_tagline || '' %>" placeholder="Movement, breath, and community">
+      </label>
+    </div>
+    <div class="grid">
+      <label>Studio address
+        <input name="studio_address" value="<%= settings.studio_address || '' %>" placeholder="123 Queen's Road Central, Hong Kong">
+      </label>
+      <label>Studio website
+        <input type="url" name="studio_website" value="<%= settings.studio_website || '' %>" placeholder="https://yourstudio.com">
+      </label>
+    </div>
+    <label>Logo URL (https:// or http://)
+      <input type="url" name="logo_url" value="<%= settings.logo_url || '' %>" placeholder="https://yourstudio.com/logo.png">
+    </label>
+  </fieldset>
   <button>Save settings</button>
 </form>
+<article>
+  <h5>Embed on your website</h5>
+  <p><small>Paste either snippet into your studio website (Squarespace, Wix, WordPress, Webflow, or plain HTML). Booking and checkout actions open cleanly in the main window.</small></p>
+  <label>Schedule widget
+    <textarea class="embed-snippet" readonly rows="2" onclick="this.select()"><iframe src="<%= baseUrl %>/embed/schedule" width="100%" height="700" style="border:0;border-radius:12px;" title="Class Schedule"></iframe></textarea>
+  </label>
+  <label>Passes &amp; memberships widget
+    <textarea class="embed-snippet" readonly rows="2" onclick="this.select()"><iframe src="<%= baseUrl %>/embed/buy" width="100%" height="600" style="border:0;border-radius:12px;" title="Passes and Memberships"></iframe></textarea>
+  </label>
+</article>
 <div class="grid">
   <article>
     <h5>Integrations (set via environment / .env)</h5>
@@ -41,14 +87,18 @@
       fulfilment webhook is rejected, so a client would be charged and receive
       nothing. Purchases use pay-at-studio until it is set.<br>
       <% } %>
-      SMTP: <strong><%= smtpConfigured ? 'configured' : 'not set (emails go to data/outbox/, links shown on screen)' %></strong>
+      SMTP: <strong><%= smtpConfigured ? 'configured' : 'not set (emails go to data/outbox/, links shown on screen)' %></strong><br>
+      Twilio SMS: <strong><%= smsConfigured ? 'configured' : 'not set (SMS go to data/outbox/)' %></strong><br>
+      Recent SMS (30d): <strong><%= typeof recentSmsCount !== 'undefined' ? recentSmsCount : 0 %></strong>
     </small></p>
   </article>
+  <% if (user && user.role === 'owner') { %>
   <article>
     <h5>Backup</h5>
     <p><small>Downloads a consistent snapshot of the SQLite database (VACUUM INTO).</small></p>
     <a href="/admin/backup" role="button" class="outline">Download backup</a>
   </article>
+  <% } %>
 </div>
 <% if (user && user.role === 'owner') { %>
 <article>

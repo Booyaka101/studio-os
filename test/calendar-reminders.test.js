@@ -53,7 +53,8 @@ function smtpSink() {
 test('schema v6 migration adds email_reminders, reminder_log, and reminder settings', () => {
   const db = openDb(':memory:');
   const version = db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v;
-  assert.equal(version, 6);
+  assert.ok(version >= 6);
+  assert.ok(db.prepare('SELECT 1 FROM schema_migrations WHERE version = 6').get());
   assert.equal(getSetting(db, 'reminder_hours_before'), '24');
   assert.equal(getSetting(db, 'pass_expiry_notice_days'), '7');
 

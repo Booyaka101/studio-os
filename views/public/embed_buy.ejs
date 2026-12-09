@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= title %> - <%= settings.studio_name || 'Studio OS' %></title>
+  <link rel="stylesheet" href="/vendor/pico.min.css">
+  <link rel="stylesheet" href="/css/custom.css">
+  <meta name="theme-color" content="<%= brandColor %>">
+  <style>:root, :root:not([data-theme="dark"]), [data-theme="light"] { --brand-color: <%= brandColor %>; --pico-primary: <%= brandColor %>; --pico-primary-background: <%= brandColor %>; --pico-primary-border: <%= brandColor %>; --pico-primary-hover: <%= brandColor %>; --pico-primary-hover-background: <%= brandColor %>; --pico-primary-hover-border: <%= brandColor %>; --pico-primary-underline: color-mix(in srgb, <%= brandColor %> 50%, transparent); }</style>
+</head>
+<body class="embed-body">
+<main class="container embed-container">
+  <p><small><%= stripeConfigured ? 'Pay securely online, or reserve and pay at the studio.' : 'Reserve your pass and complete payment at the studio.' %></small></p>
+  <div class="grid">
+    <section>
+      <h4>Class packs</h4>
+      <% if (!packs.length) { %><p>No packs available right now.</p><% } %>
+      <% for (const p of packs) { %>
+        <article>
+          <strong><%= p.name %></strong> <span class="badge badge-brand"><%= fmtMoney(p.price_cents) %></span>
+          <br><small><%= p.credits %> classes<% if (p.validity_days) { %> · valid <%= p.validity_days %> days<% } %></small>
+          <form method="post" action="/buy/pack/<%= p.id %>" target="_top"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="email" name="email" required placeholder="you@example.com">
+            <button type="submit" class="slim"><%= stripeConfigured ? 'Buy online' : 'Reserve - pay at studio' %></button>
+          </form>
+        </article>
+      <% } %>
+    </section>
+    <section>
+      <h4>Memberships</h4>
+      <% if (!plans.length) { %><p>No membership plans right now.</p><% } %>
+      <% for (const p of plans) { %>
+        <article>
+          <strong><%= p.name %></strong> <span class="badge badge-brand"><%= fmtMoney(p.price_cents) %>/month</span>
+          <br><small><%= p.unlimited ? 'Unlimited classes' : `${p.credits_per_month} classes per month` %></small>
+          <form method="post" action="/buy/membership/<%= p.id %>" target="_top"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="email" name="email" required placeholder="you@example.com">
+            <button type="submit" class="slim"><%= (stripeConfigured && p.stripe_price_id) ? 'Subscribe online' : 'Reserve - arrange at studio' %></button>
+          </form>
+        </article>
+      <% } %>
+    </section>
+  </div>
+  <p class="embed-footer"><small><a href="/buy" target="_top">Open full passes page at <%= settings.studio_name || 'Studio OS' %></a></small></p>
+</main>
+</body>
+</html>

@@ -1,20 +1,72 @@
 <%- include('../partials/head') %>
-<div class="grid">
-  <article>
-    <h4>This week's revenue</h4>
-    <h2><%= fmtMoney(weekRevenue) %></h2>
-    <small>paid in the last 7 days · <a href="/admin/reports">reports</a></small>
+<div class="grid kpi-grid">
+  <article class="kpi-card">
+    <small>Weekly revenue</small>
+    <h2 style="margin:0.2rem 0;"><%= fmtMoney(weekRevenue) %></h2>
+    <div>
+      <span class="badge <%= kpis.weekDeltaPct >= 0 ? 'badge-brand' : 'badge-warn' %> kpi-delta">
+        <%= kpis.weekDeltaPct >= 0 ? '+' : '' %><%= kpis.weekDeltaPct %>% vs prior 7d
+      </span>
+    </div>
+    <small>Month to date: <%= fmtMoney(kpis.monthRevenueCents) %></small>
   </article>
-  <article>
-    <h4>Status</h4>
-    <p><small>Stripe: <%= stripeConfigured ? 'connected' : (stripeKeySet ? 'key set, webhook secret missing. Online payment is off, see Settings' : 'not connected — purchases fall back to pay-at-studio') %><br>
-    Email: <%= smtpConfigured ? 'SMTP configured' : 'off — messages saved to data/outbox, links shown on screen' %></small></p>
+  <article class="kpi-card">
+    <small>Today's occupancy</small>
+    <h2 style="margin:0.2rem 0;"><%= kpis.todayOccupancyPct %>%</h2>
+    <div class="capacity-bar" style="background:#e2e8f0;height:6px;border-radius:999px;overflow:hidden;margin:0.35rem 0;">
+      <div class="capacity-fill" style="width:<%= Math.min(100, kpis.todayOccupancyPct) %>%;height:100%;background:var(--brand-color,#4f7cac);border-radius:999px;"></div>
+    </div>
+    <small><%= kpis.todayBookedCount %>/<%= kpis.todayCapacityTotal %> spots booked</small>
+  </article>
+  <article class="kpi-card">
+    <small>Active members &amp; passes</small>
+    <h2 style="margin:0.2rem 0;"><%= kpis.activeMembersCount + kpis.activePassesCount %></h2>
+    <small><%= kpis.activeMembersCount %> active membership<%= kpis.activeMembersCount === 1 ? '' : 's' %> · <%= kpis.activePassesCount %> active pass<%= kpis.activePassesCount === 1 ? '' : 'es' %></small>
+  </article>
+  <article class="kpi-card">
+    <small>Open action items</small>
+    <h2 style="margin:0.2rem 0;"><%= kpis.pendingActionsCount %></h2>
+    <small>
+      <a href="#pending-payments"><%= pendingPayments.length %> payment<%= pendingPayments.length === 1 ? '' : 's' %></a> ·
+      <a href="#pending-fees"><%= pendingFees.length %> fee<%= pendingFees.length === 1 ? '' : 's' %></a> ·
+      <a href="/admin/subs"><%= openSubsCount %> sub<%= openSubsCount === 1 ? '' : 's' %></a> ·
+      <a href="/admin/pos"><%= kpis.lowStockCount %> low stock</a>
+    </small>
   </article>
 </div>
+
+<article class="chart-card">
+  <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.5rem;">
+    <h4 style="margin:0;">14-day revenue trend</h4>
+    <small><a href="/admin/reports">Full analytics &amp; reports</a></small>
+  </div>
+  <%- revenueSparklineSvg %>
+  <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:0.85rem;padding-top:0.75rem;border-top:1px solid rgba(15,23,42,0.08);">
+    <a href="/admin/schedule" role="button" class="slim">New Class</a>
+    <a href="/admin/kiosk" role="button" class="slim outline">Open Kiosk</a>
+    <a href="/admin/pos" role="button" class="slim outline">Open POS</a>
+    <a href="/admin/campaigns" role="button" class="slim outline">Broadcast</a>
+    <a href="/admin/workshops" role="button" class="slim outline">New Workshop</a>
+    <a href="/admin/settings" role="button" class="slim outline secondary">Settings</a>
+  </div>
+</article>
+
+<article>
+  <div style="display:flex;flex-wrap:wrap;gap:1rem;justify-content:space-between;align-items:center;">
+    <strong>System status</strong>
+    <small>
+      Stripe: <%= stripeConfigured ? 'connected' : (stripeKeySet ? 'key set, webhook secret missing (online payment off, see Settings)' : 'not connected (purchases fall back to pay-at-studio)') %>
+      ·
+      Email: <%= smtpConfigured ? 'SMTP configured' : 'off (messages saved to data/outbox, links shown on screen)' %>
+    </small>
+  </div>
+</article>
+
 <section>
   <h4>Today's classes</h4>
-  <% if (!todayClasses.length) { %><p>No classes today.</p><% } %>
+  <% if (!todayClasses.length) { %><p class="empty-state">No classes today.</p><% } %>
   <% for (const c of todayClasses) { %>
+    <% const capPct = c.capacity > 0 ? Math.min(100, Math.round((c.booked_count / c.capacity) * 100)) : 0; %>
     <article class="class-row" style="border-left: 6px solid <%= c.color %>">
       <div class="grid">
         <div>
@@ -25,15 +77,19 @@
         </div>
         <div class="right">
           <a href="/admin/instances/<%= c.id %>"><%= c.booked_count %>/<%= c.capacity %> booked<% if (c.waitlist_count) { %> · +<%= c.waitlist_count %> WL<% } %></a>
+          <div class="capacity-bar" style="background:#e2e8f0;height:6px;border-radius:999px;overflow:hidden;margin-top:0.35rem;">
+            <div class="capacity-fill" style="width:<%= capPct %>%;height:100%;background:<%= capPct >= 85 ? '#16a34a' : 'var(--brand-color,#4f7cac)' %>;border-radius:999px;"></div>
+          </div>
         </div>
       </div>
     </article>
   <% } %>
 </section>
+
 <div class="grid">
-  <section>
+  <section id="pending-payments">
     <h4>Pending payments</h4>
-    <% if (!pendingPayments.length) { %><p><small>None — all settled.</small></p><% } %>
+    <% if (!pendingPayments.length) { %><p><small>None, all settled.</small></p><% } %>
     <% for (const p of pendingPayments) { %>
       <article class="slim-row">
         <%= p.client_name || 'Unknown' %> · <%= fmtMoney(p.amount_cents) %> <small>(<%= p.what %>)</small>
@@ -48,8 +104,68 @@
     <h4>Passes expiring in 30 days</h4>
     <% if (!expiringPasses.length) { %><p><small>None.</small></p><% } %>
     <% for (const p of expiringPasses) { %>
-      <p class="slim-row"><a href="/admin/clients/<%= p.client_id %>"><%= p.client_name %></a> — <%= p.name %>, <%= p.credits_remaining %> credits, expires <%= p.expires_on %></p>
+      <p class="slim-row"><a href="/admin/clients/<%= p.client_id %>"><%= p.client_name %></a> - <%= p.name %>, <%= p.credits_remaining %> credits, expires <%= p.expires_on %></p>
     <% } %>
   </section>
 </div>
+
+<section id="pending-fees">
+  <h4>Pending fees</h4>
+  <% if (!pendingFees.length) { %><p><small>None. No pending late-cancel or no-show fees.</small></p><% } else { %>
+  <figure>
+  <table>
+    <thead><tr><th>Client</th><th>Kind</th><th>Class</th><th>Amount</th><th>Actions</th></tr></thead>
+    <tbody>
+    <% for (const f of pendingFees) { %>
+      <tr>
+        <td><a href="/admin/clients/<%= f.client_id %>"><%= f.client_name %></a></td>
+        <td><%= f.kind === 'no_show' ? 'No-show' : 'Late cancel' %></td>
+        <td><%= f.class_name ? `${f.class_name} (${fmtDt(f.starts_at)})` : 'Studio fee' %></td>
+        <td><%= fmtMoney(f.amount_cents) %></td>
+        <td>
+          <form method="post" action="/admin/fees/<%= f.id %>/resolve" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="status" value="paid">
+            <select name="method" class="slim-select"><option value="cash">cash</option><option value="fps">FPS</option><option value="other">other</option></select>
+            <button class="slim">Mark paid</button>
+          </form>
+          <form method="post" action="/admin/fees/<%= f.id %>/resolve" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="status" value="waived">
+            <button class="slim outline secondary">Waive</button>
+          </form>
+        </td>
+      </tr>
+    <% } %>
+    </tbody>
+  </table>
+  </figure>
+  <% } %>
+</section>
+
+<section>
+  <h4>Retention watch</h4>
+  <div class="grid">
+    <article>
+      <h5>At-risk regulars</h5>
+      <p><small>2+ attended classes in the last 90 days, none in the last 21 days, and no upcoming booking.</small></p>
+      <% if (!atRisk.length) { %><p><small>None.</small></p><% } %>
+      <% for (const c of atRisk) { %>
+        <p class="slim-row">
+          <a href="/admin/clients/<%= c.id %>"><%= c.name %></a>
+          <small>· <%= c.attended_count %> classes · last attended <%= fmtDt(c.last_attended_at, { hour: undefined, minute: undefined }) %></small>
+        </p>
+      <% } %>
+    </article>
+    <article>
+      <h5>1 credit left</h5>
+      <p><small>Active packs with 1 credit remaining.</small></p>
+      <% if (!lowCredits.length) { %><p><small>None.</small></p><% } %>
+      <% for (const p of lowCredits) { %>
+        <p class="slim-row">
+          <a href="/admin/clients/<%= p.client_id %>"><%= p.client_name %></a>
+          · <%= p.name %>, 1 credit left<% if (p.expires_on) { %> <small>(exp <%= p.expires_on %>)</small><% } %>
+        </p>
+      <% } %>
+    </article>
+  </div>
+</section>
 <%- include('../partials/foot') %>

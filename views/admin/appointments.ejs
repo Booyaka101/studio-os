@@ -1,0 +1,171 @@
+<%- include('../partials/head') %>
+<h3>Private sessions &amp; instructor availability</h3>
+
+<details open>
+  <summary role="button" class="outline">New private session type</summary>
+  <form method="post" action="/admin/appointments/types"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="grid">
+      <label>Name <input name="name" required placeholder="Reformer 1:1 Assessment"></label>
+      <label>Duration (min) <input type="number" name="duration_min" value="60" min="15" required></label>
+      <label>Buffer (min) <input type="number" name="buffer_min" value="15" min="0" required></label>
+    </div>
+    <div class="grid">
+      <label>Price <input type="number" name="price" value="0" min="0" step="0.01" required></label>
+      <label>Color <input type="color" name="color" value="#2d6a4f"></label>
+    </div>
+    <label>Description <textarea name="description" rows="2" placeholder="What is included in this session"></textarea></label>
+    <button type="submit">Create session type</button>
+  </form>
+</details>
+
+<h4>Session types</h4>
+<% if (!appointmentTypes.length) { %>
+  <p>No private session types yet.</p>
+<% } else { %>
+  <% for (const t of appointmentTypes) { %>
+    <article class="class-row" style="border-left: 5px solid <%= t.color || '#2d6a4f' %>">
+      <div class="grid">
+        <div>
+          <strong><%= t.name %></strong>
+          <span class="badge badge-muted"><%= t.duration_min %> min</span>
+          <span class="badge badge-muted"><%= t.buffer_min %> min buffer</span>
+          <span class="badge <%= t.active ? 'badge-brand' : 'badge-muted' %>"><%= t.active ? 'Active' : 'Inactive' %></span>
+          <% if (t.description) { %><p class="slim-row"><small><%= t.description %></small></p><% } %>
+        </div>
+        <div class="right">
+          <strong><%= t.price_cents > 0 ? fmtMoney(t.price_cents) : 'Free' %></strong>
+          <form method="post" action="/admin/appointments/types/<%= t.id %>/toggle" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button type="submit" class="outline secondary slim"><%= t.active ? 'Deactivate' : 'Activate' %></button>
+          </form>
+        </div>
+      </div>
+    </article>
+  <% } %>
+<% } %>
+
+<hr>
+
+<h4>Instructor availability</h4>
+<details>
+  <summary role="button" class="outline">Add availability window</summary>
+  <form method="post" action="/admin/appointments/availability"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="grid">
+      <label>Instructor
+        <select name="instructor_id" required>
+          <% for (const inst of instructors) { if (!inst.active) continue; %>
+            <option value="<%= inst.id %>"><%= inst.name %></option>
+          <% } %>
+        </select>
+      </label>
+      <label>Day of week
+        <select name="weekday" required>
+          <% weekdays.forEach((wd, idx) => { %>
+            <option value="<%= idx %>"><%= wd %></option>
+          <% }) %>
+        </select>
+      </label>
+      <% if (locations.length) { %>
+        <label>Location
+          <select name="location_id">
+            <option value="">Any location</option>
+            <% for (const loc of locations) { %>
+              <option value="<%= loc.id %>"><%= loc.name %></option>
+            <% } %>
+          </select>
+        </label>
+      <% } %>
+    </div>
+    <div class="grid">
+      <label>Start time <input name="start_time" required pattern="[0-2][0-9]:[0-5][0-9]" placeholder="09:00"></label>
+      <label>End time <input name="end_time" required pattern="[0-2][0-9]:[0-5][0-9]" placeholder="17:00"></label>
+    </div>
+    <button type="submit">Add availability</button>
+  </form>
+</details>
+
+<% if (!availability.length) { %>
+  <p>No instructor availability windows configured yet.</p>
+<% } else { %>
+  <figure>
+  <table>
+    <thead>
+      <tr>
+        <th>Instructor</th>
+        <th>Weekday</th>
+        <th>Hours</th>
+        <th>Location</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      <% for (const av of availability) { %>
+        <tr>
+          <td><%= av.instructor_name %></td>
+          <td><%= weekdays[av.weekday] %></td>
+          <td><%= av.start_time %> - <%= av.end_time %></td>
+          <td><%= av.location_name || 'Any' %></td>
+          <td class="right">
+            <form method="post" action="/admin/appointments/availability/<%= av.id %>/delete" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button type="submit" class="outline secondary slim">Delete</button>
+            </form>
+          </td>
+        </tr>
+      <% } %>
+    </tbody>
+  </table>
+  </figure>
+<% } %>
+
+<hr>
+
+<h4>Booked appointments</h4>
+<% if (!appointments.length) { %>
+  <p>No private appointments booked yet.</p>
+<% } else { %>
+  <figure>
+  <table>
+    <thead>
+      <tr>
+        <th>When</th>
+        <th>Session</th>
+        <th>Instructor</th>
+        <th>Client</th>
+        <th>Status</th>
+        <th>Payment</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% for (const a of appointments) { %>
+        <tr>
+          <td><%= fmtDt(a.starts_at) %></td>
+          <td><%= a.type_name %><% if (a.location_name) { %> <small>(<%= a.location_name %>)</small><% } %></td>
+          <td><%= a.instructor_name %></td>
+          <td><%= a.client_name %><br><small><%= a.client_email %></small></td>
+          <td><span class="badge <%= a.status === 'cancelled' ? 'badge-muted' : 'badge-brand' %>"><%= a.status %></span></td>
+          <td><%= a.payment_status %> (<%= fmtMoney(a.amount_cents) %>)</td>
+          <td>
+            <form method="post" action="/admin/appointments/<%= a.id %>/status" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button name="status" value="attended" class="slim outline">Attended</button>
+            </form>
+            <form method="post" action="/admin/appointments/<%= a.id %>/status" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button name="status" value="no_show" class="slim outline secondary">No show</button>
+            </form>
+            <% if (a.payment_status === 'pending') { %>
+              <form method="post" action="/admin/appointments/<%= a.id %>/status" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button name="action" value="mark_paid" class="slim outline">Mark paid</button>
+              </form>
+            <% } %>
+            <% if (a.status !== 'cancelled') { %>
+              <form method="post" action="/admin/appointments/<%= a.id %>/status" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button name="status" value="cancelled" class="slim outline secondary">Cancel</button>
+              </form>
+            <% } %>
+          </td>
+        </tr>
+      <% } %>
+    </tbody>
+  </table>
+  </figure>
+<% } %>
+<%- include('../partials/foot') %>

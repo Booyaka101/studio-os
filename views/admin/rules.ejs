@@ -13,7 +13,7 @@
       </label>
       <label>Instructor
         <select name="instructor_id">
-          <option value="">—</option>
+          <option value="">-</option>
           <% for (const i of instructors) { %><option value="<%= i.id %>"><%= i.name %></option><% } %>
         </select>
       </label>
@@ -24,6 +24,14 @@
     </div>
     <div class="grid">
       <label>Capacity override <input type="number" name="capacity_override" min="1" placeholder="(class default)"></label>
+      <label>Location
+        <select name="location_id">
+          <option value="">No location</option>
+          <% for (const loc of locations) { if (loc.active) { %>
+            <option value="<%= loc.id %>"><%= loc.name %></option>
+          <% } } %>
+        </select>
+      </label>
       <label>Active from <input type="date" name="active_from"></label>
       <label>Active until <input type="date" name="active_until"></label>
     </div>
@@ -34,8 +42,9 @@
 <% for (const rule of rules) { %>
   <details>
     <summary>
-      <strong><%= days[rule.weekday] %> <%= rule.start_time %></strong> — <%= rule.class_name %>
+      <strong><%= days[rule.weekday] %> <%= rule.start_time %></strong> - <%= rule.class_name %>
       <% if (rule.instructor_name) { %><small>(<%= rule.instructor_name %>)</small><% } %>
+      <% if (rule.location_name) { %><span class="badge badge-muted"><%= rule.location_name %></span><% } %>
       <%= rule.active ? '' : ' · INACTIVE' %>
     </summary>
     <form method="post" action="/admin/rules/<%= rule.id %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -47,7 +56,7 @@
         </label>
         <label>Instructor
           <select name="instructor_id">
-            <option value="">—</option>
+            <option value="">-</option>
             <% for (const i of instructors) { %><option value="<%= i.id %>" <%= i.id === rule.instructor_id ? 'selected' : '' %>><%= i.name %></option><% } %>
           </select>
         </label>
@@ -58,6 +67,14 @@
       </div>
       <div class="grid">
         <label>Capacity override <input type="number" name="capacity_override" value="<%= rule.capacity_override || '' %>" min="1" placeholder="(class default)"></label>
+        <label>Location
+          <select name="location_id">
+            <option value="">No location</option>
+            <% for (const loc of locations) { if (loc.active || loc.id === rule.location_id) { %>
+              <option value="<%= loc.id %>" <%= loc.id === rule.location_id ? 'selected' : '' %>><%= loc.name %><%= loc.active ? '' : ' (inactive)' %></option>
+            <% } } %>
+          </select>
+        </label>
         <label>Active from <input type="date" name="active_from" value="<%= rule.active_from || '' %>"></label>
         <label>Active until <input type="date" name="active_until" value="<%= rule.active_until || '' %>"></label>
       </div>

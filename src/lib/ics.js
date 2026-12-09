@@ -42,6 +42,8 @@ export function instanceFromBookingRow(row) {
     instructor_name: row.instructor_name,
     notes: row.notes,
     status: row.instance_status || 'scheduled',
+    location_name: row.location_name || null,
+    location_address: row.location_address || null,
   };
 }
 
@@ -111,6 +113,12 @@ function buildVEventLines({
   if (instance.instructor_name) descParts.push(`Instructor: ${instance.instructor_name}`);
   if (instance.notes) descParts.push(instance.notes);
 
+  const locName = String(instance?.location_name || '').trim();
+  const locAddress = String(instance?.location_address || '').trim();
+  const locationValue = (locName && locAddress)
+    ? `${locName}, ${locAddress}`
+    : (locName || locAddress || studio);
+
   const lines = [
     'BEGIN:VEVENT',
     `UID:${bookingUid({ instanceId: instance.id, clientId: client.id, hostname })}`,
@@ -121,7 +129,7 @@ function buildVEventLines({
     `STATUS:${cancelled ? 'CANCELLED' : 'CONFIRMED'}`,
     `SUMMARY:${escapeIcsText(instance.class_name)}`,
     `DESCRIPTION:${escapeIcsText(descParts.join('\n'))}`,
-    `LOCATION:${escapeIcsText(studio)}`,
+    `LOCATION:${escapeIcsText(locationValue)}`,
   ];
 
   if (organizerEmail) {
@@ -195,4 +203,108 @@ export function buildCalendarFeedIcs({
     calName: `${studio} - ${client.name || client.email}`,
     events,
   });
+}
+
+export function buildWorkshopIcs({
+  workshop,
+  registration = null,
+  client = null,
+  studio = 'Studio OS',
+  baseUrl,
+  method = 'REQUEST',
+  organizerEmail = 'studio-os@localhost',
+  now,
+}) {
+  const hostname = hostnameFromUrl(baseUrl);
+  const cancelled = method === 'CANCEL' || registration?.status === 'cancelled';
+  const stamp = formatIcsUtc(now || new Date());
+  const seq = bookingSequence(registration, { cancelled, now });
+  const uidOwner = client?.id || registration?.client_id || 'public';
+  const descParts = [studio];
+  if (workshop.instructor_name) descParts.push(`Instructor: ${workshop.instructor_name}`);
+  if (workshop.description) descParts.push(workshop.description);
+  if (workshop.sessions_notes) descParts.push(workshop.sessions_notes);
+
+  const lines = [
+    'BEGIN:VEVENT',
+    `UID:studio-os-workshop-${workshop.id}-${uidOwner}@${hostname}`,
+    `DTSTAMP:${stamp}`,
+    `DTSTART:${formatIcsUtc(workshop.starts_at)}`,
+    `DTEND:${formatIcsUtc(workshop.ends_at)}`,
+    `SEQUENCE:${seq}`,
+    `STATUS:${cancelled ? 'CANCELLED' : 'CONFIRMED'}`,
+    `SUMMARY:${escapeIcsText(workshop.title)}`,
+    `DESCRIPTION:${escapeIcsText(descParts.join('\n'))}`,
+    `LOCATION:${escapeIcsText(studio)}`,
+  ];
+  if (organizerEmail) {
+    lines.push(`ORGANIZER;CN="${escapeIcsText(cleanParam(studio))}":mailto:${cleanParam(organizerEmail)}`);
+  }
+  if (client?.email) {
+    const partstat = cancelled ? 'DECLINED' : 'ACCEPTED';
+    lines.push(`ATTENDEE;CN="${escapeIcsText(cleanParam(client.name || client.email))}";PARTSTAT=${partstat}:mailto:${cleanParam(client.email)}`);
+  }
+  lines.push('END:VEVENT');
+
+  return {
+    method,
+    filename: cancelled ? `workshop-${workshop.id}-cancel.ics` : `workshop-${workshop.id}.ics`,
+    content: renderCalendar({ method, events: [lines] }),
+  };
+}
+
+export function buildAppointmentIcs({
+  appointment,
+  client = null,
+  studio = 'Studio OS',
+  baseUrl,
+  method = 'REQUEST',
+  organizerEmail = 'studio-os@localhost',
+  now,
+}) {
+  const hostname = hostnameFromUrl(baseUrl);
+  const cancelled = method === 'CANCEL' || appointment?.status === 'cancelled';
+  const stamp = formatIcsUtc(now || new Date());
+  const seq = bookingSequence(appointment, { cancelled, now });
+  const uidOwner = client?.id || appointment?.client_id || 'public';
+
+  const descParts = [studio];
+  if (appointment.instructor_name) descParts.push(`Instructor: ${appointment.instructor_name}`);
+  if (appointment.type_description) descParts.push(appointment.type_description);
+  if (appointment.notes) descParts.push(appointment.notes);
+
+  const locName = String(appointment?.location_name || '').trim();
+  const locAddress = String(appointment?.location_address || '').trim();
+  const locationValue = (locName && locAddress)
+    ? `${locName}, ${locAddress}`
+    : (locName || locAddress || studio);
+
+  const title = appointment.type_name || appointment.title || 'Private Session';
+
+  const lines = [
+    'BEGIN:VEVENT',
+    `UID:studio-os-appointment-${appointment.id}-${uidOwner}@${hostname}`,
+    `DTSTAMP:${stamp}`,
+    `DTSTART:${formatIcsUtc(appointment.starts_at)}`,
+    `DTEND:${formatIcsUtc(appointment.ends_at)}`,
+    `SEQUENCE:${seq}`,
+    `STATUS:${cancelled ? 'CANCELLED' : 'CONFIRMED'}`,
+    `SUMMARY:${escapeIcsText(title)}`,
+    `DESCRIPTION:${escapeIcsText(descParts.join('\n'))}`,
+    `LOCATION:${escapeIcsText(locationValue)}`,
+  ];
+  if (organizerEmail) {
+    lines.push(`ORGANIZER;CN="${escapeIcsText(cleanParam(studio))}":mailto:${cleanParam(organizerEmail)}`);
+  }
+  if (client?.email) {
+    const partstat = cancelled ? 'DECLINED' : 'ACCEPTED';
+    lines.push(`ATTENDEE;CN="${escapeIcsText(cleanParam(client.name || client.email))}";PARTSTAT=${partstat}:mailto:${cleanParam(client.email)}`);
+  }
+  lines.push('END:VEVENT');
+
+  return {
+    method,
+    filename: cancelled ? `appointment-${appointment.id}-cancel.ics` : `appointment-${appointment.id}.ics`,
+    content: renderCalendar({ method, events: [lines] }),
+  };
 }

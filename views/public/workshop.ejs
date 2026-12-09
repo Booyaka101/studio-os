@@ -1,0 +1,60 @@
+<%- include('../partials/head', { adminNav: false }) %>
+<article>
+  <hgroup>
+    <h2><%= workshop.title %></h2>
+    <p>
+      <%= fmtDt(workshop.starts_at) %> - <%= fmtDt(workshop.ends_at) %>
+      <% if (workshop.instructor_name) { %> · <%= workshop.instructor_name %><% } %>
+      <% if (workshop.location_name) { %> · <%= workshop.location_name %><% } %>
+      · <%= workshop.price_cents > 0 ? fmtMoney(workshop.price_cents) : 'Free' %>
+    </p>
+  </hgroup>
+  <% if (workshop.description) { %><p><%= workshop.description %></p><% } %>
+  <% if (workshop.sessions_notes) { %>
+    <section>
+      <h5>Schedule &amp; session details</h5>
+      <p style="white-space: pre-line"><%= workshop.sessions_notes %></p>
+    </section>
+  <% } %>
+  <p>
+    <% const left = Math.max(0, workshop.capacity - workshop.registered_count); %>
+    <% if (past) { %>
+      <mark>Registration closed (this workshop has already started).</mark>
+    <% } else if (full) { %>
+      <mark>This workshop is full - you can join the waitlist.</mark>
+    <% } else { %>
+      <small><%= left %> of <%= workshop.capacity %> spots available.</small>
+    <% } %>
+    · <a href="/workshops/<%= workshop.id %>.ics">Add to calendar (.ics)</a>
+  </p>
+  <% if (error) { %><p class="flash error" role="alert"><%= error %></p><% } %>
+  <% if (!past) { %>
+  <form method="post" action="/workshops/<%= workshop.id %>/register"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="grid">
+      <label>Your name <input name="name" value="<%= form.name || '' %>" placeholder="Jane Chan"></label>
+      <label>Email <input type="email" name="email" required value="<%= form.email || '' %>" placeholder="you@example.com"></label>
+    </div>
+    <% if (stripeConfigured && workshop.price_cents > 0 && !full) { %>
+      <fieldset>
+        <legend>Payment</legend>
+        <label>
+          <input type="radio" name="pay_mode" value="online" <%= form.pay_mode === 'online' ? 'checked' : '' %>>
+          Pay online now (Stripe) - <%= fmtMoney(workshop.price_cents) %>
+        </label>
+        <label>
+          <input type="radio" name="pay_mode" value="manual" <%= form.pay_mode !== 'online' ? 'checked' : '' %>>
+          Reserve - pay at studio - <%= fmtMoney(workshop.price_cents) %>
+        </label>
+      </fieldset>
+    <% } %>
+    <details>
+      <summary>Liability waiver (required for first registration)</summary>
+      <div class="waiver-box"><%- waiverHtml %></div>
+      <label><input type="checkbox" name="waiver_agree" value="1"> I have read and agree to the waiver</label>
+    </details>
+    <button type="submit"><%= full ? 'Join waitlist' : 'Register for workshop' %></button>
+  </form>
+  <% } %>
+  <p><small><a href="/workshops">Back to all workshops</a></small></p>
+</article>
+<%- include('../partials/foot') %>

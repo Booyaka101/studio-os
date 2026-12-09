@@ -4,7 +4,9 @@
 // capacity checks and credit movements are atomic.
 
 import { getSetting } from '../db/index.js';
-import { localDateStr, hoursBetween, addDays } from '../lib/time.js';
+import { localDateStr, hoursBetween, addDays, utcNow } from '../lib/time.js';
+import { getInstanceSpotMap, firstAvailableSpot } from './spots.js';
+import { assessFee, waivePendingBookingFee } from './fees.js';
 
 export class BookingError extends Error {
   constructor(code, message) {
@@ -63,7 +65,7 @@ function addMonths(dateStr, n) {
  */
 export function resolvePayment(db, clientId, instance, { now } = {}) {
   const tz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
-  const nowIso = now || new Date().toISOString();
+  const nowIso = now || utcNow();
   const today = localDateStr(tz, nowIso);
   const classDay = localDateStr(tz, instance.starts_at);
   const creditsNeeded = instance.credits_required ?? 1;
@@ -134,8 +136,11 @@ function dropDropInDue(db, bookingId) {
 
 function loadInstance(db, instanceId) {
   const inst = db.prepare(
-    `SELECT ci.*, ct.credits_required, ct.name AS class_name, ct.drop_in_price_cents
-     FROM class_instances ci JOIN class_types ct ON ct.id = ci.class_type_id
+    `SELECT ci.*, ct.credits_required, ct.name AS class_name, ct.drop_in_price_cents,
+            l.name AS location_name, l.address AS location_address
+     FROM class_instances ci
+     JOIN class_types ct ON ct.id = ci.class_type_id
+     LEFT JOIN locations l ON l.id = ci.location_id
      WHERE ci.id = ?`
   ).get(instanceId);
   if (!inst) throw new BookingError('not_found', 'Class not found');
@@ -150,11 +155,11 @@ function loadInstance(db, instanceId) {
  * Returns the booking row plus { waitlisted: bool, paymentId }.
  */
 export function book(db, clientId, instanceId, options = {}) {
-  const nowIso = options.now || new Date().toISOString();
+  const nowIso = options.now || utcNow();
   return db.transaction(() => {
     const inst = loadInstance(db, instanceId);
     if (inst.status !== 'scheduled') throw new BookingError('class_cancelled', 'Class is cancelled');
-    if (!options.allowPast && inst.starts_at <= nowIso) {
+    if (!options.allowPast && Date.parse(inst.starts_at) <= Date.parse(nowIso)) {
       throw new BookingError('in_past', 'Class has already started');
     }
     const dup = db.prepare(
@@ -173,19 +178,52 @@ export function book(db, clientId, instanceId, options = {}) {
       }
     }
 
-    const full = bookedCount(db, instanceId) >= inst.capacity;
+    const spotMap = inst.spot_layout_id ? getInstanceSpotMap(db, instanceId) : null;
+    const activeSpots = spotMap ? spotMap.cells.filter((c) => c.active) : null;
+    const effectiveCapacity = activeSpots ? Math.min(inst.capacity, activeSpots.length) : inst.capacity;
+    const full = bookedCount(db, instanceId) >= effectiveCapacity;
     const status = full ? 'waitlist' : 'booked';
+    let spotLabel = null;
+    if (status === 'booked' && inst.spot_layout_id) {
+      const hasExplicitSpot = options.spotLabel !== undefined && options.spotLabel !== null && options.spotLabel !== '';
+      if (hasExplicitSpot) {
+        const requested = String(options.spotLabel).trim();
+        const cell = spotMap && spotMap.cells.find((c) => c.active && c.label === requested);
+        if (!cell) {
+          throw new BookingError('invalid_spot', 'Selected spot is not valid for this class');
+        }
+        if (cell.taken) {
+          throw new BookingError('spot_taken', 'That spot was just taken. Please pick another.');
+        }
+        spotLabel = cell.label;
+      } else {
+        spotLabel = spotMap ? (spotMap.availableLabels[0] ?? null) : firstAvailableSpot(db, instanceId);
+        if (!spotLabel) {
+          throw new BookingError('spot_taken', 'That spot was just taken. Please pick another.');
+        }
+      }
+    }
+
     // Credits are deducted at booking time for confirmed spots only; waitlisted
     // bookings deduct when promoted (spec is silent — pragmatic choice).
     if (status === 'booked') deduct(db, resolution, creditsNeeded);
 
-    const info = db.prepare(
-      `INSERT INTO bookings (class_instance_id, client_id, status, paid_with, pass_id, membership_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    ).run(instanceId, clientId, status, resolution.paidWith,
-      status === 'booked' ? resolution.passId ?? null : null,
-      status === 'booked' ? resolution.membershipId ?? null : null,
-      nowIso);
+    let info;
+    try {
+      info = db.prepare(
+        `INSERT INTO bookings (class_instance_id, client_id, status, paid_with, pass_id, membership_id, spot_label, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(instanceId, clientId, status, resolution.paidWith,
+        status === 'booked' ? resolution.passId ?? null : null,
+        status === 'booked' ? resolution.membershipId ?? null : null,
+        spotLabel,
+        nowIso);
+    } catch (err) {
+      if (err && err.code === 'SQLITE_CONSTRAINT_UNIQUE' && /spot_label|uq_booking_instance_spot/i.test(err.message)) {
+        throw new BookingError('spot_taken', 'That spot was just taken. Please pick another.');
+      }
+      throw err;
+    }
     const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(info.lastInsertRowid);
     const paymentId = options.recordDue && !full ? recordDropInDue(db, booking, inst) : null;
     return { booking, waitlisted: full, instance: inst, paymentId };
@@ -198,14 +236,19 @@ function promoteNext(db, inst, nowIso) {
     "SELECT * FROM bookings WHERE class_instance_id = ? AND status = 'waitlist' ORDER BY created_at, id LIMIT 1"
   ).get(inst.id);
   if (!next) return null;
+  let spotLabel = null;
+  if (inst.spot_layout_id) {
+    spotLabel = firstAvailableSpot(db, inst.id);
+    if (!spotLabel) return null;
+  }
   const creditsNeeded = inst.credits_required ?? 1;
   // Re-resolve payment at promotion time (their pass may have expired meanwhile).
   let resolution = resolvePayment(db, next.client_id, inst, { now: nowIso });
   if (resolution.paidWith === 'drop_in') resolution.paidWith = 'drop_in_manual';
   deduct(db, resolution, creditsNeeded);
   db.prepare(
-    'UPDATE bookings SET status = ?, paid_with = ?, pass_id = ?, membership_id = ? WHERE id = ?'
-  ).run('booked', resolution.paidWith, resolution.passId ?? null, resolution.membershipId ?? null, next.id);
+    'UPDATE bookings SET status = ?, paid_with = ?, pass_id = ?, membership_id = ?, spot_label = ? WHERE id = ?'
+  ).run('booked', resolution.paidWith, resolution.passId ?? null, resolution.membershipId ?? null, spotLabel, next.id);
   const promoted = db.prepare('SELECT * FROM bookings WHERE id = ?').get(next.id);
   recordDropInDue(db, promoted, inst);
   return promoted;
@@ -219,7 +262,7 @@ function promoteNext(db, inst, nowIso) {
  * Returns { booking, refunded, late, promoted } (promoted = booking row or null).
  */
 export function cancelBooking(db, bookingId, options = {}) {
-  const nowIso = options.now || new Date().toISOString();
+  const nowIso = options.now || utcNow();
   return db.transaction(() => {
     const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
     if (!booking) throw new BookingError('not_found', 'Booking not found');
@@ -227,7 +270,7 @@ export function cancelBooking(db, bookingId, options = {}) {
       throw new BookingError('not_cancellable', `Cannot cancel a ${booking.status} booking`);
     }
     const inst = loadInstance(db, booking.class_instance_id);
-    const started = inst.starts_at <= nowIso;
+    const started = Date.parse(inst.starts_at) <= Date.parse(nowIso);
     if (started && !options.allowPast) throw new BookingError('in_past', 'Class has already started');
     const windowHours = Number(getSetting(db, 'cancellation_window_hours', '12'));
     const policy = getSetting(db, 'late_cancel_policy', 'forfeit');
@@ -247,13 +290,30 @@ export function cancelBooking(db, bookingId, options = {}) {
     db.prepare("UPDATE bookings SET status = 'cancelled', cancelled_at = ? WHERE id = ?")
       .run(nowIso, bookingId);
 
+    let feeId = null;
+    if (wasBooked && late && !options.forceRefund) {
+      feeId = assessFee(db, {
+        clientId: booking.client_id,
+        bookingId: booking.id,
+        kind: 'late_cancel',
+        nowIso,
+      });
+    }
+
     // A freed confirmed spot promotes the first waitlisted booking, but not
     // into a class that's already running: they'd be charged for missing it.
     let promoted = null;
     if (wasBooked && !started && bookedCount(db, inst.id) < inst.capacity) {
       promoted = promoteNext(db, inst, nowIso);
     }
-    return { booking: { ...booking, status: 'cancelled', cancelled_at: nowIso }, refunded, late, promoted, instance: inst };
+    return {
+      booking: { ...booking, status: 'cancelled', cancelled_at: nowIso },
+      refunded,
+      late,
+      promoted,
+      instance: inst,
+      feeId,
+    };
   })();
 }
 
@@ -263,7 +323,7 @@ export function cancelBooking(db, bookingId, options = {}) {
  * booked count cancels nobody. Returns { instance, promoted } (promoted = rows).
  */
 export function updateInstance(db, instanceId, changes, options = {}) {
-  const nowIso = options.now || new Date().toISOString();
+  const nowIso = options.now || utcNow();
   return db.transaction(() => {
     const inst = { ...loadInstance(db, instanceId), ...changes };
     if (!Number.isInteger(inst.capacity) || inst.capacity < 1) {
@@ -272,7 +332,7 @@ export function updateInstance(db, instanceId, changes, options = {}) {
     db.prepare('UPDATE class_instances SET capacity = ?, instructor_id = ?, notes = ? WHERE id = ?')
       .run(inst.capacity, inst.instructor_id, inst.notes, instanceId);
     const promoted = [];
-    if (inst.status === 'scheduled' && inst.starts_at > nowIso) {
+    if (inst.status === 'scheduled' && Date.parse(inst.starts_at) > Date.parse(nowIso)) {
       while (bookedCount(db, instanceId) < inst.capacity) {
         const next = promoteNext(db, inst, nowIso);
         if (!next) break;
@@ -288,10 +348,21 @@ export function markAttendance(db, bookingId, status) {
   if (!['attended', 'no_show', 'booked'].includes(status)) {
     throw new BookingError('bad_status', 'Invalid attendance status');
   }
-  const r = db.prepare(
-    "UPDATE bookings SET status = ? WHERE id = ? AND status IN ('booked','attended','no_show')"
-  ).run(status, bookingId);
-  if (r.changes !== 1) throw new BookingError('not_found', 'Booking not found or not markable');
+  return db.transaction(() => {
+    const booking = db.prepare(
+      "SELECT * FROM bookings WHERE id = ? AND status IN ('booked','attended','no_show')"
+    ).get(bookingId);
+    if (!booking) throw new BookingError('not_found', 'Booking not found or not markable');
+    db.prepare('UPDATE bookings SET status = ? WHERE id = ?').run(status, bookingId);
+
+    let feeId = null;
+    if (status === 'no_show') {
+      feeId = assessFee(db, { clientId: booking.client_id, bookingId, kind: 'no_show' });
+    } else if (booking.status === 'no_show') {
+      waivePendingBookingFee(db, bookingId, 'no_show');
+    }
+    return { feeId };
+  })();
 }
 
 /**
@@ -300,7 +371,7 @@ export function markAttendance(db, bookingId, status) {
  * mark the instance cancelled. Returns affected bookings for notification.
  */
 export function cancelClass(db, instanceId, options = {}) {
-  const nowIso = options.now || new Date().toISOString();
+  const nowIso = options.now || utcNow();
   return db.transaction(() => {
     const inst = loadInstance(db, instanceId);
     if (inst.status === 'cancelled') throw new BookingError('already_cancelled', 'Class already cancelled');

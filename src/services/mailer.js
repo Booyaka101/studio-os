@@ -37,13 +37,14 @@ export function createMailer({ env = process.env, outboxDir } = {}) {
   return {
     smtpConfigured,
     /** Fire-and-forget safe: never throws, logs failures. */
-    async send({ to, subject, text, ics }) {
+    async send({ to, subject, text, html, ics }) {
       const from = env.SMTP_FROM || 'studio-os@localhost';
       const cal = normalizeIcs(ics);
       try {
         if (smtpConfigured) {
           const t = await getTransport();
           const mail = { from, to, subject, text };
+          if (html) mail.html = html;
           if (cal) {
             mail.icalEvent = {
               filename: cal.filename,
@@ -57,22 +58,56 @@ export function createMailer({ env = process.env, outboxDir } = {}) {
           const stamp = new Date().toISOString().replace(/[:.]/g, '-');
           const safeTo = String(to).replace(/[^a-z0-9@._-]/gi, '_');
           const cleanHdr = (v) => String(v ?? '').replace(/[\r\n]+/g, ' ').trim();
+          const crlf = (v) => String(v ?? '').replace(/\r?\n/g, '\r\n');
           const headers = [
             `From: ${cleanHdr(from)}`, `To: ${cleanHdr(to)}`, `Subject: ${cleanHdr(subject)}`,
             `Date: ${new Date().toUTCString()}`, 'MIME-Version: 1.0',
           ];
+          const textLines = [
+            'Content-Type: text/plain; charset=utf-8',
+            'Content-Transfer-Encoding: 8bit',
+            '',
+            crlf(text),
+          ];
+          const altLines = (altBoundary) => [
+            `--${altBoundary}`,
+            ...textLines,
+            `--${altBoundary}`,
+            'Content-Type: text/html; charset=utf-8',
+            'Content-Transfer-Encoding: 8bit',
+            '',
+            crlf(html),
+            `--${altBoundary}--`,
+          ];
           let eml;
-          if (cal) {
+          if (cal && html) {
+            const mixedBoundary = `----studio-os-mix-${crypto.randomBytes(12).toString('hex')}`;
+            const altBoundary = `----studio-os-alt-${crypto.randomBytes(12).toString('hex')}`;
+            eml = [
+              ...headers,
+              `Content-Type: multipart/mixed; boundary="${mixedBoundary}"`,
+              '',
+              `--${mixedBoundary}`,
+              `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+              '',
+              ...altLines(altBoundary),
+              `--${mixedBoundary}`,
+              `Content-Type: text/calendar; method=${cal.method}; charset=utf-8`,
+              `Content-Disposition: attachment; filename="${cal.filename}"`,
+              'Content-Transfer-Encoding: 8bit',
+              '',
+              cal.content.replace(/\r\n$/, ''),
+              `--${mixedBoundary}--`,
+              '',
+            ].join('\r\n');
+          } else if (cal) {
             const boundary = `----studio-os-${crypto.randomBytes(12).toString('hex')}`;
             eml = [
               ...headers,
               `Content-Type: multipart/mixed; boundary="${boundary}"`,
               '',
               `--${boundary}`,
-              'Content-Type: text/plain; charset=utf-8',
-              'Content-Transfer-Encoding: 8bit',
-              '',
-              String(text ?? '').replace(/\r?\n/g, '\r\n'),
+              ...textLines,
               `--${boundary}`,
               `Content-Type: text/calendar; method=${cal.method}; charset=utf-8`,
               `Content-Disposition: attachment; filename="${cal.filename}"`,
@@ -80,6 +115,15 @@ export function createMailer({ env = process.env, outboxDir } = {}) {
               '',
               cal.content.replace(/\r\n$/, ''),
               `--${boundary}--`,
+              '',
+            ].join('\r\n');
+          } else if (html) {
+            const altBoundary = `----studio-os-alt-${crypto.randomBytes(12).toString('hex')}`;
+            eml = [
+              ...headers,
+              `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+              '',
+              ...altLines(altBoundary),
               '',
             ].join('\r\n');
           } else {
@@ -151,6 +195,59 @@ export const emails = {
     return {
       subject: `Expiring soon: ${passName} (${expiresOn})`,
       text: `Hi ${clientName},\n\nYour ${passName} at ${studio} has ${creditsRemaining} credit${creditsRemaining === 1 ? '' : 's'} remaining and expires on ${expiresOn}.${manage}\n\n${studio}`,
+    };
+  },
+  workshopConfirmation({ studio, clientName, workshopTitle, when, paymentNote, magicUrl }) {
+    const manage = magicUrl ? `\n\nManage your account: ${magicUrl}` : '';
+    return {
+      subject: `Workshop registered: ${workshopTitle} - ${when}`,
+      text: `Hi ${clientName},\n\nYou're registered for ${workshopTitle} (${when}) at ${studio}.\nPayment: ${paymentNote}.${manage}\n\nSee you there!\n${studio}`,
+    };
+  },
+  workshopWaitlisted({ studio, clientName, workshopTitle, when, magicUrl }) {
+    const manage = magicUrl ? `\n\nManage your account: ${magicUrl}` : '';
+    return {
+      subject: `Workshop waitlist: ${workshopTitle} - ${when}`,
+      text: `Hi ${clientName},\n\n${workshopTitle} (${when}) is currently full, so you are on the waitlist. We will email you if a spot opens up.${manage}\n\n${studio}`,
+    };
+  },
+  workshopWaitlistPromotion({ studio, clientName, workshopTitle, when, magicUrl }) {
+    const manage = magicUrl ? `\n\nManage your account: ${magicUrl}` : '';
+    return {
+      subject: `Workshop spot opened: ${workshopTitle} - ${when}`,
+      text: `Hi ${clientName},\n\nA spot opened up: you are now registered for ${workshopTitle} (${when}) at ${studio}.${manage}\n\n${studio}`,
+    };
+  },
+  workshopCancellation({ studio, clientName, workshopTitle, when }) {
+    return {
+      subject: `Workshop registration cancelled: ${workshopTitle} - ${when}`,
+      text: `Hi ${clientName},\n\nYour registration for ${workshopTitle} (${when}) at ${studio} has been cancelled.\n\n${studio}`,
+    };
+  },
+  giftCardReceived({ studio, recipientName, purchaserEmail, code, amountFormatted, message, buyUrl }) {
+    const greeting = recipientName ? `Hi ${recipientName},` : 'Hi there,';
+    const fromLine = purchaserEmail ? ` from ${purchaserEmail}` : '';
+    const msgBlock = message ? `\n\nPersonal message:\n${message}` : '';
+    const useBlock = buyUrl ? `\n\nRedeem your gift card on class passes here: ${buyUrl}` : '';
+    return {
+      subject: `You received a ${amountFormatted} gift card for ${studio}`,
+      text: `${greeting}\n\nYou've received a ${amountFormatted} digital gift card${fromLine} for ${studio}!${msgBlock}\n\nGift card code: ${code}${useBlock}\n\n${studio}`,
+    };
+  },
+  appointmentConfirmation({ studio, clientName, typeName, instructorName, when, locationName, paymentNote, magicUrl }) {
+    const withInst = instructorName ? ` with ${instructorName}` : '';
+    const atLoc = locationName ? ` (${locationName})` : '';
+    const manage = magicUrl ? `\n\nManage your account: ${magicUrl}` : '';
+    return {
+      subject: `Private session booked: ${typeName} - ${when}`,
+      text: `Hi ${clientName},\n\nYour private session ${typeName}${withInst} is booked for ${when} at ${studio}${atLoc}.\nPayment: ${paymentNote}.${manage}\n\nSee you there!\n${studio}`,
+    };
+  },
+  appointmentCancelled({ studio, clientName, typeName, instructorName, when }) {
+    const withInst = instructorName ? ` with ${instructorName}` : '';
+    return {
+      subject: `Private session cancelled: ${typeName} - ${when}`,
+      text: `Hi ${clientName},\n\nYour private session ${typeName}${withInst} on ${when} at ${studio} has been cancelled.\n\n${studio}`,
     };
   },
 };

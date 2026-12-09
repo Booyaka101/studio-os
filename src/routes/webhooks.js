@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { handleStripeEvent } from '../services/stripe.js';
+import { sendGiftCardRecipientEmail } from '../services/giftcards.js';
 
-export default function webhookRoutes({ db, stripe }) {
+export default function webhookRoutes(services) {
+  const { db, stripe, mailer } = services;
   const r = Router();
 
   r.post('/', async (req, res) => {
@@ -15,7 +17,10 @@ export default function webhookRoutes({ db, stripe }) {
       return res.status(400).json({ error: `Signature verification failed: ${err.message}` });
     }
     try {
-      const result = handleStripeEvent(db, event);
+      const { card, ...result } = handleStripeEvent(db, event);
+      if (result.fulfilled && result.kind === 'gift_card' && card && mailer) {
+        sendGiftCardRecipientEmail(db, mailer, card, services.baseUrl(req));
+      }
       return res.json({ received: true, ...result });
     } catch (err) {
       console.error('[webhook] fulfillment failed:', err.message);

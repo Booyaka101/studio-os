@@ -1,11 +1,29 @@
 </main>
-<footer class="container">
-  <small><%= settings.studio_name || 'Studio OS' %> · powered by <a href="https://github.com/studio-os">Studio OS</a> (self-hosted)</small>
+<footer class="container site-footer">
+  <% const _studioWebsite = typeof studioWebsite !== 'undefined' ? studioWebsite : ''; %>
+  <small>
+    <%= settings.studio_name || 'Studio OS' %>
+    <% if (settings.studio_address) { %> · <%= settings.studio_address %><% } %>
+    <% if (_studioWebsite) { %> · <a href="<%= _studioWebsite %>" target="_blank" rel="noopener noreferrer">Website</a><% } %>
+    · powered by <a href="https://github.com/studio-os" target="_blank" rel="noopener noreferrer">Studio OS</a> (self-hosted)
+  </small>
 </footer>
 <script>
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/js/sw.js').catch(function () {});
 }
+document.addEventListener('click', function (e) {
+  var openMenus = document.querySelectorAll('details.nav-dropdown[open]');
+  for (var i = 0; i < openMenus.length; i++) {
+    if (!openMenus[i].contains(e.target)) openMenus[i].removeAttribute('open');
+  }
+});
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') {
+    var openMenus = document.querySelectorAll('details.nav-dropdown[open]');
+    for (var i = 0; i < openMenus.length; i++) openMenus[i].removeAttribute('open');
+  }
+});
 </script>
 </body>
 </html>

@@ -1,0 +1,31 @@
+<%- include('../partials/head', { adminNav: false }) %>
+<article class="narrow">
+  <h2>Your private session is booked!</h2>
+  <p>
+    <strong><%= appointmentType.name %></strong>
+    <% if (appointment.instructor_name) { %> with <%= appointment.instructor_name %><% } %>
+  </p>
+  <p>
+    When: <strong><%= fmtDt(appointment.starts_at) %> - <%= fmtDt(appointment.ends_at) %></strong>
+    <% if (appointment.location_name) { %><br>Where: <%= appointment.location_name %><% } %>
+  </p>
+  <p>
+    Payment:
+    <% if (appointment.payment_status === 'comp' || appointmentType.price_cents === 0) { %>
+      complimentary (free).
+    <% } else if (appointment.payment_status === 'paid') { %>
+      paid.
+    <% } else { %>
+      please pay <%= fmtMoney(appointment.amount_cents) %> at the studio.
+    <% } %>
+  </p>
+  <p>
+    <% if (typeof icsUrl !== 'undefined' && icsUrl) { %><a href="<%= icsUrl %>" role="button" class="outline">Add to calendar (.ics)</a><% } %>
+    <% if (typeof magicUrl !== 'undefined' && magicUrl) { %><a href="<%= magicUrl %>" role="button" class="outline">My account</a><% } %>
+    <a href="/appointments" role="button" class="outline secondary">All private sessions</a>
+  </p>
+  <% if (typeof magicUrl === 'undefined' || !magicUrl) { %>
+    <p><small>A confirmation email with a calendar invite has been sent to your inbox.</small></p>
+  <% } %>
+</article>
+<%- include('../partials/foot') %>

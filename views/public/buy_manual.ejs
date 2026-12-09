@@ -3,14 +3,23 @@
   <% if (error) { %><p class="flash error" role="alert"><%= error %></p><% } %>
   <h2>Almost there</h2>
   <% const item = product || plan; %>
+  <% const hasDiscount = typeof discountCents === 'number' && discountCents > 0; %>
+  <% const hasGiftCard = typeof giftAppliedCents === 'number' && giftAppliedCents > 0 && typeof giftCard !== 'undefined' && giftCard; %>
+  <% const totalCents = typeof finalCents === 'number' ? finalCents : (item ? item.price_cents : 0); %>
   <% if (item) { %>
     <p>You're reserving: <strong><%= item.name %></strong>
-       — <%= fmtMoney(item.price_cents) %><%= plan ? '/month' : '' %></p>
+       - <% if (hasDiscount || hasGiftCard) { %><s><%= fmtMoney(item.price_cents) %></s> <strong><%= fmtMoney(totalCents) %></strong><% } else { %><%= fmtMoney(item.price_cents) %><% } %><%= plan ? '/month' : '' %></p>
+    <% if (hasDiscount && typeof promo !== 'undefined' && promo) { %>
+      <p><small>Promo code <strong><%= promo.code %></strong> applied (-<%= fmtMoney(discountCents) %>).</small></p>
+    <% } %>
+    <% if (hasGiftCard) { %>
+      <p><small>Gift card <strong><%= giftCard.code %></strong> applied (-<%= fmtMoney(giftAppliedCents) %>). Remaining due at studio: <strong><%= fmtMoney(totalCents) %></strong>.</small></p>
+    <% } %>
   <% } %>
   <p>Online payment isn't enabled<%= plan && stripeConfigured ? ' for this plan' : '' %>, so to complete your purchase:</p>
   <ol>
     <li>Pay at the studio (cash / FPS / bank transfer) or contact us to arrange payment.</li>
-    <li>Mention the email you entered<%= email ? ` (${email})` : '' %> — we'll activate it on your account right away.</li>
+    <li>Mention the email you entered<%= email ? ` (${email})` : '' %> - we'll activate it on your account right away.</li>
   </ol>
   <p><a href="/buy">Back to passes</a> · <a href="/">Schedule</a></p>
 </article>

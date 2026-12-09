@@ -3,52 +3,115 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title><%= title %> — <%= settings.studio_name || 'Studio OS' %></title>
+  <title><%= title %> - <%= settings.studio_name || 'Studio OS' %></title>
   <link rel="stylesheet" href="/vendor/pico.min.css">
   <link rel="stylesheet" href="/css/custom.css">
   <link rel="manifest" href="/manifest.json">
-  <meta name="theme-color" content="#4f7cac">
+  <% const _brandColor = typeof brandColor !== 'undefined' ? brandColor : '#4f7cac'; %>
+  <% const _logoUrl = typeof logoUrl !== 'undefined' ? logoUrl : ''; %>
+  <% const _currentPath = typeof currentPath === 'string' ? currentPath : ''; %>
+  <% const isNavActive = (prefix, exact = false) => exact ? _currentPath === prefix : (_currentPath === prefix || _currentPath.startsWith(prefix + '/')); %>
+  <% const isAnyActive = (prefixes) => prefixes.some((p) => isNavActive(p)); %>
+  <meta name="theme-color" content="<%= _brandColor %>">
+  <style>:root, :root:not([data-theme="dark"]), [data-theme="light"] { --brand-color: <%= _brandColor %>; --pico-primary: <%= _brandColor %>; --pico-primary-background: <%= _brandColor %>; --pico-primary-border: <%= _brandColor %>; --pico-primary-hover: <%= _brandColor %>; --pico-primary-hover-background: <%= _brandColor %>; --pico-primary-hover-border: <%= _brandColor %>; --pico-primary-underline: color-mix(in srgb, <%= _brandColor %> 50%, transparent); }</style>
   <script src="/vendor/htmx.min.js" defer></script>
 </head>
 <body>
-<nav class="container">
+<nav class="container site-nav" aria-label="Main navigation">
   <ul>
-    <li><strong><a href="/" class="brand"><%= settings.studio_name || 'Studio OS' %></a></strong></li>
+    <li>
+      <a href="/" class="brand">
+        <% if (_logoUrl) { %><img src="<%= _logoUrl %>" alt="" class="studio-logo"><% } %>
+        <span class="brand-copy">
+          <strong><%= settings.studio_name || 'Studio OS' %></strong>
+          <% if (settings.studio_tagline && ((typeof adminNav !== 'undefined' && adminNav === false) || !user)) { %>
+            <small class="studio-tagline"><%= settings.studio_tagline %></small>
+          <% } %>
+        </span>
+      </a>
+    </li>
   </ul>
-  <ul>
-    <li><a href="/">Schedule</a></li>
-    <li><a href="/buy">Passes</a></li>
-    <li><a href="/magic-link">My bookings</a></li>
+  <ul class="site-nav-links">
+    <li><a href="/" class="<%= (_currentPath === '/' || _currentPath.startsWith('/class/')) ? 'active' : '' %>">Schedule</a></li>
+    <li><a href="/workshops" class="<%= isNavActive('/workshops') ? 'active' : '' %>">Workshops</a></li>
+    <li><a href="/appointments" class="<%= isNavActive('/appointments') ? 'active' : '' %>">1:1 Sessions</a></li>
+    <li><a href="/buy" class="<%= isNavActive('/buy') ? 'active' : '' %>">Passes</a></li>
+    <li><a href="/gift-cards" class="<%= isNavActive('/gift-cards') ? 'active' : '' %>">Gift cards</a></li>
+    <li><a href="/magic-link" class="<%= (_currentPath === '/magic-link' || isNavActive('/me')) ? 'active' : '' %>">My bookings</a></li>
     <% if (user && user.role === 'instructor') { %>
-      <li><a href="/instructor/schedule" role="button" class="outline">My classes</a></li>
+      <li><a href="/instructor/schedule" role="button" class="outline slim">My classes</a></li>
     <% } else if (user) { %>
-      <li><a href="/admin" role="button" class="outline">Admin</a></li>
+      <li><a href="/admin" role="button" class="outline slim">Admin</a></li>
     <% } %>
   </ul>
 </nav>
 <% if (user && user.role === 'instructor' && (typeof adminNav !== 'undefined' ? adminNav : true)) { %>
-<nav class="container admin-nav">
+<nav class="container admin-nav" aria-label="Instructor navigation">
   <ul>
-    <li><a href="/instructor/schedule">My schedule</a></li>
-    <li><a href="/staff/security">Account security</a></li>
+    <li><a href="/instructor/schedule" class="<%= isNavActive('/instructor/schedule') ? 'active' : '' %>">My schedule</a></li>
+    <li><a href="/staff/security" class="<%= isNavActive('/staff/security') ? 'active' : '' %>">Account security</a></li>
     <li><form method="post" action="/admin/logout" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="outline secondary slim">Log out all devices</button></form></li>
   </ul>
 </nav>
 <% } else if (user && (typeof adminNav !== 'undefined' ? adminNav : true)) { %>
-<nav class="container admin-nav">
-  <ul>
-    <li><a href="/admin">Dashboard</a></li>
-    <li><a href="/admin/schedule">Schedule</a></li>
-    <li><a href="/admin/rules">Rules</a></li>
-    <li><a href="/admin/class-types">Classes</a></li>
-    <li><a href="/admin/instructors">Instructors</a></li>
-    <li><a href="/admin/clients">Clients</a></li>
-    <li><a href="/admin/products">Products</a></li>
-    <li><a href="/admin/reports">Reports</a></li>
-    <li><a href="/admin/import">Import</a></li>
-    <li><a href="/admin/settings">Settings</a></li>
-    <li><a href="/staff/security">Account security</a></li>
-    <li><form method="post" action="/admin/logout" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="outline secondary slim">Log out all devices</button></form></li>
+<%
+  const studioRoutes = ['/admin/schedule', '/admin/workshops', '/admin/appointments', '/admin/rules', '/admin/class-types', '/admin/spots', '/admin/locations'];
+  const peopleRoutes = ['/admin/clients', '/admin/instructors', '/admin/subs', '/admin/campaigns'];
+  const commerceRoutes = ['/admin/products', '/admin/promos', '/admin/gift-cards', '/admin/reports'];
+  const systemRoutes = ['/admin/import', '/admin/settings', '/staff/security'];
+%>
+<nav class="container admin-nav" aria-label="Admin navigation">
+  <ul class="admin-nav-row">
+    <li><a href="/admin" class="<%= isNavActive('/admin', true) ? 'active' : '' %>">Dashboard</a></li>
+    <li><a href="/admin/kiosk" class="<%= isNavActive('/admin/kiosk') ? 'active' : '' %>">Kiosk</a></li>
+    <li><a href="/admin/pos" class="<%= isNavActive('/admin/pos') ? 'active' : '' %>">POS</a></li>
+    <li>
+      <details class="nav-dropdown">
+        <summary class="<%= isAnyActive(studioRoutes) ? 'active' : '' %>">Studio</summary>
+        <ul class="nav-dropdown-menu">
+          <li><a href="/admin/schedule" class="<%= isNavActive('/admin/schedule') ? 'active' : '' %>">Schedule</a></li>
+          <li><a href="/admin/workshops" class="<%= isNavActive('/admin/workshops') ? 'active' : '' %>">Workshops</a></li>
+          <li><a href="/admin/appointments" class="<%= isNavActive('/admin/appointments') ? 'active' : '' %>">1:1 Sessions</a></li>
+          <li><a href="/admin/rules" class="<%= isNavActive('/admin/rules') ? 'active' : '' %>">Rules</a></li>
+          <li><a href="/admin/class-types" class="<%= isNavActive('/admin/class-types') ? 'active' : '' %>">Classes</a></li>
+          <li><a href="/admin/spots" class="<%= isNavActive('/admin/spots') ? 'active' : '' %>">Spots</a></li>
+          <li><a href="/admin/locations" class="<%= isNavActive('/admin/locations') ? 'active' : '' %>">Locations</a></li>
+        </ul>
+      </details>
+    </li>
+    <li>
+      <details class="nav-dropdown">
+        <summary class="<%= isAnyActive(peopleRoutes) ? 'active' : '' %>">People</summary>
+        <ul class="nav-dropdown-menu">
+          <li><a href="/admin/clients" class="<%= isNavActive('/admin/clients') ? 'active' : '' %>">Clients</a></li>
+          <li><a href="/admin/instructors" class="<%= isNavActive('/admin/instructors') ? 'active' : '' %>">Instructors</a></li>
+          <li><a href="/admin/subs" class="<%= isNavActive('/admin/subs') ? 'active' : '' %>">Sub requests</a></li>
+          <li><a href="/admin/campaigns" class="<%= isNavActive('/admin/campaigns') ? 'active' : '' %>">Campaigns</a></li>
+        </ul>
+      </details>
+    </li>
+    <li>
+      <details class="nav-dropdown">
+        <summary class="<%= isAnyActive(commerceRoutes) ? 'active' : '' %>">Commerce</summary>
+        <ul class="nav-dropdown-menu">
+          <li><a href="/admin/products" class="<%= isNavActive('/admin/products') ? 'active' : '' %>">Products</a></li>
+          <li><a href="/admin/promos" class="<%= isNavActive('/admin/promos') ? 'active' : '' %>">Promos</a></li>
+          <li><a href="/admin/gift-cards" class="<%= isNavActive('/admin/gift-cards') ? 'active' : '' %>">Gift cards</a></li>
+          <li><a href="/admin/reports" class="<%= isNavActive('/admin/reports') ? 'active' : '' %>">Reports</a></li>
+        </ul>
+      </details>
+    </li>
+    <li>
+      <details class="nav-dropdown">
+        <summary class="<%= isAnyActive(systemRoutes) ? 'active' : '' %>">System</summary>
+        <ul class="nav-dropdown-menu">
+          <li><a href="/admin/import" class="<%= isNavActive('/admin/import') ? 'active' : '' %>">Import</a></li>
+          <li><a href="/admin/settings" class="<%= isNavActive('/admin/settings') ? 'active' : '' %>">Settings</a></li>
+          <li><a href="/staff/security" class="<%= isNavActive('/staff/security') ? 'active' : '' %>">Account security</a></li>
+          <li class="nav-dropdown-divider"><form method="post" action="/admin/logout" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button type="submit" class="nav-dropdown-action">Log out all devices</button></form></li>
+        </ul>
+      </details>
+    </li>
   </ul>
 </nav>
 <% } %>

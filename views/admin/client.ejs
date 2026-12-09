@@ -1,14 +1,42 @@
 <%- include('../partials/head') %>
 <hgroup>
-  <h3><%= clientInfo.name %></h3>
+  <h3><%= clientInfo.name %>
+    <span class="badge badge-brand"><%= clientStats.milestoneLabel %></span>
+    <% for (const t of parseTags(clientInfo.tags)) { %><span class="badge badge-muted tag-badge"><%= t %></span><% } %>
+  </h3>
   <p><%= clientInfo.email %><% if (clientInfo.phone) { %> · <%= clientInfo.phone %><% } %> · source: <%= clientInfo.source %></p>
 </hgroup>
+
+<div class="grid kpi-grid">
+  <article class="kpi-card">
+    <small>Total attended</small>
+    <h2 style="margin:0.2rem 0;"><%= clientStats.totalAttended %></h2>
+    <small><%= clientStats.firstVisitAt ? `First visit ${fmtDt(clientStats.firstVisitAt, { hour: undefined, minute: undefined })}` : 'No attended visits yet' %></small>
+  </article>
+  <article class="kpi-card">
+    <small>Lifetime spend</small>
+    <h2 style="margin:0.2rem 0;"><%= fmtMoney(clientStats.lifetimeSpendCents) %></h2>
+    <small>Paid packs, memberships, sessions, POS &amp; fees</small>
+  </article>
+  <article class="kpi-card">
+    <small>Milestone status</small>
+    <div style="margin:0.35rem 0;"><span class="badge badge-brand"><%= clientStats.milestoneLabel %></span></div>
+    <small><%= bookings.length %> booking<%= bookings.length === 1 ? '' : 's' %> on record</small>
+  </article>
+  <article class="kpi-card">
+    <small>Referral code</small>
+    <h3 style="margin:0.2rem 0;"><code><%= referralCode %></code></h3>
+    <small><%= referralStats.rewarded %> rewarded (<%= referralStats.creditsEarned %> credit<%= referralStats.creditsEarned === 1 ? '' : 's' %> earned)</small>
+  </article>
+</div>
+
 <div class="grid">
   <article>
     <h5>Profile</h5>
     <form method="post" action="/admin/clients/<%= clientInfo.id %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <label>Name <input name="name" value="<%= clientInfo.name %>"></label>
       <label>Phone <input name="phone" value="<%= clientInfo.phone %>"></label>
+      <label>Tags <input name="tags" value="<%= clientInfo.tags || '' %>" placeholder="Prenatal, Injury, VIP"><small>Comma-separated (max 10 tags, up to 30 chars each)</small></label>
       <label>Notes <textarea name="notes" rows="3"><%= clientInfo.notes %></textarea></label>
       <button class="slim">Save</button>
     </form>
@@ -17,7 +45,16 @@
       <p>Waiver: <strong><%= clientInfo.waiver_signed_at ? `signed ${fmtDt(clientInfo.waiver_signed_at)}` : 'not signed' %></strong>
       <button class="slim outline"><%= clientInfo.waiver_signed_at ? 'Clear' : 'Mark signed' %></button></p>
     </form>
-    <p><small>Magic link (share with client): <a href="<%= magicUrl %>">open</a></small></p>
+    <div style="margin-bottom:0.75rem;">
+      <label><small>Magic link (share with client)</small>
+        <div style="display:flex;gap:0.4rem;align-items:center;">
+          <input type="text" id="client-magic-link" value="<%= magicUrl %>" readonly onclick="this.select()" style="margin:0;font-size:0.85rem;">
+          <button type="button" class="slim outline" onclick="const el=document.getElementById('client-magic-link');if(navigator.clipboard){navigator.clipboard.writeText(el.value);}else{el.select();}this.textContent='Copied!';setTimeout(()=>{this.textContent='Copy';},1500)">Copy</button>
+          <a href="<%= magicUrl %>" role="button" class="slim outline" target="_blank" rel="noopener">Open</a>
+        </div>
+      </label>
+    </div>
+    <p><a href="/admin/clients/<%= clientInfo.id %>/export.json" role="button" class="slim outline">Export data (JSON)</a></p>
   </article>
   <article>
     <h5>Add pack / membership / payment</h5>
@@ -27,7 +64,7 @@
         <% if (packProducts.length) { %>
         <label>From product
           <select onchange="const o=this.selectedOptions[0]; if(o.dataset.credits){this.form.name.value=o.text;this.form.credits.value=o.dataset.credits;this.form.price.value=o.dataset.price;this.form.expires_on.value=o.dataset.expires||''}">
-            <option value="">custom…</option>
+            <option value="">custom...</option>
             <% for (const pp of packProducts) { %>
               <option data-credits="<%= pp.credits %>" data-price="<%= (pp.price_cents/100).toFixed(2) %>"><%= pp.name %></option>
             <% } %>
@@ -55,7 +92,7 @@
         <% if (plans.length) { %>
         <label>Plan
           <select name="plan_id">
-            <option value="">custom…</option>
+            <option value="">custom...</option>
             <% for (const p of plans) { %><option value="<%= p.id %>"><%= p.name %> (<%= fmtMoney(p.price_cents) %>/mo)</option><% } %>
           </select>
         </label>
@@ -90,6 +127,64 @@
     </details>
   </article>
 </div>
+<section id="client-intake">
+  <article>
+    <h5>Intake &amp; Emergency Contact</h5>
+    <% const intakeProfile = typeof intake !== 'undefined' && intake ? intake : {}; %>
+    <form method="post" action="/admin/clients/<%= clientInfo.id %>/intake"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="grid">
+        <label>Emergency contact name
+          <input type="text" name="emergency_contact_name" value="<%= intakeProfile.emergency_contact_name || '' %>">
+        </label>
+        <label>Emergency contact phone
+          <input type="tel" name="emergency_contact_phone" value="<%= intakeProfile.emergency_contact_phone || '' %>">
+        </label>
+      </div>
+      <div class="grid">
+        <label>Experience level
+          <select name="experience_level">
+            <option value="">Not specified</option>
+            <option value="beginner" <%= intakeProfile.experience_level === 'beginner' ? 'selected' : '' %>>Beginner</option>
+            <option value="intermediate" <%= intakeProfile.experience_level === 'intermediate' ? 'selected' : '' %>>Intermediate</option>
+            <option value="advanced" <%= intakeProfile.experience_level === 'advanced' ? 'selected' : '' %>>Advanced</option>
+            <% if (intakeProfile.experience_level && !['beginner','intermediate','advanced'].includes(intakeProfile.experience_level)) { %>
+              <option value="<%= intakeProfile.experience_level %>" selected><%= intakeProfile.experience_level %></option>
+            <% } %>
+          </select>
+        </label>
+        <label>Goals
+          <input type="text" name="goals" value="<%= intakeProfile.goals || '' %>">
+        </label>
+      </div>
+      <label>Injuries or safety notes
+        <textarea name="injuries_notes" rows="2"><%= intakeProfile.injuries_notes || '' %></textarea>
+      </label>
+      <label>
+        <input type="checkbox" name="prenatal_postnatal" value="1" <%= intakeProfile.prenatal_postnatal ? 'checked' : '' %>>
+        Prenatal / postnatal
+      </label>
+      <button class="slim">Save intake</button>
+    </form>
+  </article>
+</section>
+
+<article>
+  <h5>Referrals &amp; Share Link</h5>
+  <div class="grid">
+    <div>
+      <p class="slim-row">Code: <strong><code><%= referralCode %></code></strong></p>
+      <p class="slim-row"><small>Invited: <strong><%= referralStats.total %></strong> · Rewarded: <strong><%= referralStats.rewarded %></strong> · Bonus credits earned: <strong><%= referralStats.creditsEarned %></strong></small></p>
+    </div>
+    <div>
+      <label><small>Referral link</small>
+        <div style="display:flex;gap:0.4rem;align-items:center;">
+          <input type="text" id="client-referral-link" value="<%= `${baseUrl}/?ref=${referralCode}` %>" readonly onclick="this.select()" style="margin:0;font-size:0.85rem;">
+          <button type="button" class="slim outline" onclick="const el=document.getElementById('client-referral-link');if(navigator.clipboard){navigator.clipboard.writeText(el.value);}else{el.select();}this.textContent='Copied!';setTimeout(()=>{this.textContent='Copy';},1500)">Copy</button>
+        </div>
+      </label>
+    </div>
+  </div>
+</article>
 <div class="grid">
   <section>
     <h5>Packs</h5>
@@ -101,7 +196,7 @@
     <h5>Memberships</h5>
     <% if (!memberships.length) { %><p><small>None.</small></p><% } %>
     <% for (const m of memberships) { %>
-      <p class="slim-row"><%= m.plan_name %> — <%= m.status %> ·
+      <div class="slim-row"><%= m.plan_name %> - <%= m.status %> ·
         <%= m.unlimited ? 'unlimited' : `${m.credits_used_this_cycle}/${m.credits_per_month} used` %>
         <% if (m.status === 'active') { %>
         <form method="post" action="/admin/clients/<%= clientInfo.id %>/memberships" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -115,22 +210,79 @@
           <button name="status" value="active" class="slim outline">Resume</button>
         </form>
         <% } %>
-      </p>
+      </div>
     <% } %>
   </section>
   <section>
     <h5>Payments</h5>
     <% if (!payments.length) { %><p><small>None.</small></p><% } %>
     <% for (const p of payments) { %>
-      <p class="slim-row"><%= fmtDt(p.created_at) %> · <%= fmtMoney(p.amount_cents) %> · <%= p.what %> (<%= p.method %>)
+      <div class="slim-row"><%= fmtDt(p.created_at) %> · <%= fmtMoney(p.amount_cents) %> · <%= p.what %> (<%= p.method %>)
       <% if (p.status === 'pending') { %><mark>pending</mark>
         <form method="post" action="/admin/payments/<%= p.id %>/paid" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button class="slim">Mark paid</button></form>
-      <% } %></p>
+      <% } %></div>
     <% } %>
   </section>
 </div>
+
+<section>
+  <h5>Pending fees</h5>
+  <% if (!pendingFees.length) { %><p><small>None.</small></p><% } else { %>
+  <figure>
+  <table>
+    <thead><tr><th>Date</th><th>Kind</th><th>Class</th><th>Amount</th><th>Actions</th></tr></thead>
+    <tbody>
+    <% for (const f of pendingFees) { %>
+      <tr>
+        <td><%= fmtDt(f.created_at, { hour: undefined, minute: undefined }) %></td>
+        <td><%= f.kind === 'no_show' ? 'No-show' : 'Late cancel' %></td>
+        <td><%= f.class_name ? `${f.class_name} (${fmtDt(f.starts_at)})` : 'Studio fee' %></td>
+        <td><%= fmtMoney(f.amount_cents) %></td>
+        <td>
+          <form method="post" action="/admin/fees/<%= f.id %>/resolve" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="status" value="paid">
+            <select name="method" class="slim-select"><option value="cash">cash</option><option value="fps">FPS</option><option value="other">other</option></select>
+            <button class="slim">Mark paid</button>
+          </form>
+          <form method="post" action="/admin/fees/<%= f.id %>/resolve" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="status" value="waived">
+            <button class="slim outline secondary">Waive</button>
+          </form>
+        </td>
+      </tr>
+    <% } %>
+    </tbody>
+  </table>
+  </figure>
+  <% } %>
+</section>
+
+<section id="client-timeline">
+  <h5>Activity timeline</h5>
+  <% if (!timeline.length) { %>
+    <p class="empty-state"><small>No activity recorded yet.</small></p>
+  <% } else { %>
+    <ul class="timeline-list">
+    <% for (const ev of timeline) { %>
+      <li>
+        <div>
+          <span class="badge badge-muted"><%= ev.kind %></span>
+          <strong><% if (ev.href) { %><a href="<%= ev.href %>"><%= ev.title %></a><% } else { %><%= ev.title %><% } %></strong>
+          <small><%= ev.detail %></small>
+        </div>
+        <div class="right">
+          <% if (ev.amountCents !== null && ev.amountCents !== undefined) { %><strong><%= fmtMoney(ev.amountCents) %></strong> · <% } %>
+          <small><%= fmtDt(ev.at) %></small>
+        </div>
+      </li>
+    <% } %>
+    </ul>
+  <% } %>
+</section>
+
 <section>
   <h5>Bookings</h5>
+  <figure>
   <table>
     <thead><tr><th>When</th><th>Class</th><th>Status</th><th>Paid with</th></tr></thead>
     <tbody>
@@ -145,5 +297,6 @@
     <% if (!bookings.length) { %><tr><td colspan="4">No bookings.</td></tr><% } %>
     </tbody>
   </table>
+  </figure>
 </section>
 <%- include('../partials/foot') %>

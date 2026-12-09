@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0 - 2026-12-09
+
+**Upgrading:** Back up your SQLite database before upgrading. Database migrations (`v7` through `v19`) run automatically on startup. `/admin/backup` is now restricted to owner accounts (`staff` receives `403`). Service worker cache bumped to `studio-os-v2` so clients pull updated assets on next visit. Configure the Stripe Customer Billing Portal in your Stripe Dashboard before surfacing member portal links, and optionally set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM` for SMS notifications.
+
+- **1:1 Appointments & Staff Roster:** Bookable 1:1 appointment services, per-instructor availability windows and time-off blocks, staff commission/payroll splits, and magic-token protected `.ics` exports (`/appointments/booking/:id.ics`).
+- **Retail POS & Receipts:** Front-desk POS catalog, multi-tender checkout (card, cash, gift card, promo), itemised receipts, partial/full refunds with atomic gift card balance restoration, and net retail revenue tracking.
+- **Campaigns & Automations:** Broadcast email/SMS campaigns, automated onboarding, win-back, and class-reminder sequences, Twilio SMS adapter support, and Stripe Customer Billing Portal integration.
+- **Studio Operations & Safety:** Instructor substitute request board with atomic claiming and assignment sync (`instructor_class_assignments`), digital intake/PAR-Q waiver safety flags (`alert-pill-danger`, `alert-pill-prenatal`), and floorplan spot pickers (`/admin/spots`).
+- **Command & UI/UX:** Boutique design tokens with grouped single-row admin navigation, 14-day `.date-strip` schedule filter, SVG analytics charts, Client 360 profile & timeline (`/admin/clients/:id`), responsive mobile tables, and updated `Dockerfile` `HEALTHCHECK`.
+- **Hardening & Quality:** Fixed CSV formula injection via shared `csvCell`, XSS-safe branding markdown (`renderSafeMarkdown`), `req.ip` + CSRF handling in `ratelimit.js`, gift card/promo/drop-in Stripe TOCTOU races, and schedule-rule edit slot restoration across `19` migrations with zero new npm dependencies and `371` passing automated tests.
+
 ## 0.8.0 - 2026-12-09
 
 **Upgrading:** back up the database before starting this version. Schema v6

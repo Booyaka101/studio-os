@@ -1,0 +1,38 @@
+<%- include('../partials/head', { adminNav: false }) %>
+<hgroup>
+  <h2>Workshops &amp; special events</h2>
+  <p>Multi-day series, intensives, and guest events</p>
+</hgroup>
+<% if (!workshops.length) { %>
+  <article>No upcoming workshops scheduled right now. Check back soon!</article>
+<% } %>
+<% for (const w of workshops) { %>
+  <% const left = Math.max(0, w.capacity - w.registered_count); %>
+  <article class="class-row">
+    <div class="grid">
+      <div>
+        <strong><a href="/workshops/<%= w.id %>"><%= w.title %></a></strong>
+        <% if (w.instructor_name) { %><small>with <%= w.instructor_name %></small><% } %>
+        <% if (w.location_name) { %><span class="badge badge-muted"><%= w.location_name %></span><% } %>
+        <br>
+        <small><%= fmtDt(w.starts_at) %> - <%= fmtDt(w.ends_at) %></small>
+        <% if (w.description) { %>
+          <p class="slim-row"><small><%= w.description %></small></p>
+        <% } %>
+      </div>
+      <div class="right">
+        <div>
+          <strong><%= w.price_cents > 0 ? fmtMoney(w.price_cents) : 'Free' %></strong>
+        </div>
+        <% if (left > 0) { %>
+          <small><%= left %> spot<%= left === 1 ? '' : 's' %> left</small>
+          <a href="/workshops/<%= w.id %>" role="button" class="slim">Register</a>
+        <% } else { %>
+          <small>Full<% if (w.waitlist_count) { %> · <%= w.waitlist_count %> waitlisted<% } %></small>
+          <a href="/workshops/<%= w.id %>" role="button" class="slim outline">Join waitlist</a>
+        <% } %>
+      </div>
+    </div>
+  </article>
+<% } %>
+<%- include('../partials/foot') %>

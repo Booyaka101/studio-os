@@ -1,0 +1,110 @@
+<%- include('../partials/head', { adminNav: false }) %>
+<article>
+  <hgroup>
+    <h2><%= type.name %></h2>
+    <p>
+      <span class="badge badge-brand"><%= type.duration_min %> min</span>
+      · <%= type.price_cents > 0 ? fmtMoney(type.price_cents) : 'Free' %>
+      <% if (type.buffer_min > 0) { %> · <%= type.buffer_min %> min buffer<% } %>
+    </p>
+  </hgroup>
+  <% if (type.description) { %><p><%= type.description %></p><% } %>
+
+  <form method="get" action="/appointments/<%= type.id %>" class="filters">
+    <div class="grid">
+      <label>Instructor
+        <select name="instructor">
+          <option value="">All instructors</option>
+          <% for (const inst of instructors) { %>
+            <option value="<%= inst.id %>" <%= filterInstructor === inst.id ? 'selected' : '' %>><%= inst.name %></option>
+          <% } %>
+        </select>
+      </label>
+      <% if (locations.length) { %>
+        <label>Location
+          <select name="location">
+            <option value="">All locations</option>
+            <% for (const loc of locations) { %>
+              <option value="<%= loc.id %>" <%= filterLocation === loc.id ? 'selected' : '' %>><%= loc.name %></option>
+            <% } %>
+          </select>
+        </label>
+      <% } %>
+      <label>Day
+        <select name="day">
+          <option value="">All upcoming days</option>
+          <% for (const d of availableDays) { %>
+            <option value="<%= d %>" <%= filterDay === d ? 'selected' : '' %>><%= d %></option>
+          <% } %>
+        </select>
+      </label>
+      <div style="display:flex;align-items:flex-end;">
+        <button type="submit" class="outline slim">Filter slots</button>
+      </div>
+    </div>
+  </form>
+
+  <% if (error) { %><p class="flash error" role="alert"><%= error %></p><% } %>
+
+  <% if (!slots.length) { %>
+    <p>No available time slots match your filters in the next 14 days. Try another instructor or day.</p>
+  <% } else { %>
+    <form method="post" action="/appointments/<%= type.id %>/book"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="filter_instructor" value="<%= filterInstructor || '' %>">
+      <input type="hidden" name="filter_location" value="<%= filterLocation || '' %>">
+      <input type="hidden" name="filter_day" value="<%= filterDay || '' %>">
+
+      <fieldset>
+        <legend>Select an available time slot</legend>
+        <% let currentDay = ''; %>
+        <% for (const s of slots) { %>
+          <% if (s.localDate !== currentDay) { currentDay = s.localDate; %>
+            <h5 class="day-header"><%= fmtDt(s.startsAt, { weekday: 'long', day: 'numeric', month: 'short', hour: undefined, minute: undefined }) %> (<%= s.localDate %>)</h5>
+          <% } %>
+          <% const slotVal = `${s.instructorId}|${s.startsAt}|${s.locationId || ''}`; %>
+          <label class="class-row" style="display:block;cursor:pointer;">
+            <input type="radio" name="slot" value="<%= slotVal %>" required <%= form.slot === slotVal ? 'checked' : '' %>>
+            <strong><%= s.localTime %></strong>
+            · <%= s.instructorName %>
+            <% if (s.locationName) { %><span class="badge badge-muted"><%= s.locationName %></span><% } %>
+            <small>(<%= s.durationMin %> min)</small>
+          </label>
+        <% } %>
+      </fieldset>
+
+      <div class="grid">
+        <label>Your name <input name="name" value="<%= form.name || '' %>" placeholder="Jane Chan"></label>
+        <label>Email <input type="email" name="email" required value="<%= form.email || '' %>" placeholder="you@example.com"></label>
+      </div>
+
+      <label>Session notes (optional)
+        <input name="notes" value="<%= form.notes || '' %>" placeholder="Goals, injuries, or focus areas">
+      </label>
+
+      <% if (stripeConfigured && type.price_cents > 0) { %>
+        <fieldset>
+          <legend>Payment</legend>
+          <label>
+            <input type="radio" name="pay_mode" value="online" <%= form.pay_mode === 'online' ? 'checked' : '' %>>
+            Pay online now (Stripe) - <%= fmtMoney(type.price_cents) %>
+          </label>
+          <label>
+            <input type="radio" name="pay_mode" value="manual" <%= form.pay_mode !== 'online' ? 'checked' : '' %>>
+            Reserve - pay at studio - <%= fmtMoney(type.price_cents) %>
+          </label>
+        </fieldset>
+      <% } %>
+
+      <details>
+        <summary>Liability waiver (required for first booking)</summary>
+        <div class="waiver-box"><%- waiverHtml %></div>
+        <label><input type="checkbox" name="waiver_agree" value="1"> I have read and agree to the waiver</label>
+      </details>
+
+      <button type="submit">Book private session</button>
+    </form>
+  <% } %>
+
+  <p><small><a href="/appointments">Back to all private sessions</a></small></p>
+</article>
+<%- include('../partials/foot') %>

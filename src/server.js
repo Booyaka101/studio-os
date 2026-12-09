@@ -24,7 +24,11 @@ const daily = setInterval(() => {
 daily.unref();
 
 // Send automated pre-class and expiring-pass reminders at boot and hourly.
-startReminderScheduler(db, { mailer: app.locals.services.mailer, baseUrl: reminderBaseUrl });
+startReminderScheduler(db, {
+  mailer: app.locals.services.mailer,
+  sms: app.locals.services.sms,
+  baseUrl: reminderBaseUrl,
+});
 
 app.listen(port, () => {
   console.log(`Studio OS listening on http://localhost:${port}`);

@@ -1,0 +1,91 @@
+<%- include('../partials/head') %>
+<hgroup>
+  <h3>Substitute Requests</h3>
+  <p>Manage open instructor sub requests, assign coverage, and review history.</p>
+</hgroup>
+
+<section>
+  <h4>Open requests</h4>
+  <% if (!openRequests.length) { %>
+    <article class="empty-state">
+      <p>No open substitute requests right now.</p>
+    </article>
+  <% } else { %>
+    <figure>
+    <table>
+      <thead>
+        <tr><th>When</th><th>Class</th><th>Requested by</th><th>Note</th><th>Actions</th></tr>
+      </thead>
+      <tbody>
+      <% for (const sr of openRequests) { %>
+        <tr>
+          <td><%= fmtDt(sr.starts_at) %></td>
+          <td>
+            <span class="dot" style="background:<%= sr.color %>"></span>
+            <a href="/admin/instances/<%= sr.class_instance_id %>"><%= sr.class_name %></a>
+            <% if (sr.location_name) { %> <span class="badge badge-muted"><%= sr.location_name %></span><% } %>
+            <br><small><%= sr.booked_count %>/<%= sr.capacity %> booked</small>
+          </td>
+          <td><%= sr.requested_by_name %></td>
+          <td><%= sr.note || '-' %></td>
+          <td>
+            <form method="post" action="/admin/subs/<%= sr.id %>/assign" class="inline-form" style="display:inline-flex;align-items:center;gap:0.4rem;flex-wrap:wrap;"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <select name="instructor_id" required class="slim-select" aria-label="Assign instructor" style="min-width:11rem;">
+                <option value="">Select instructor...</option>
+                <% for (const inst of instructors) { %>
+                  <% if (inst.id !== sr.requested_by_instructor_id) { %>
+                    <option value="<%= inst.id %>"><%= inst.name %></option>
+                  <% } %>
+                <% } %>
+              </select>
+              <button class="slim">Assign</button>
+            </form>
+            <form method="post" action="/admin/subs/<%= sr.id %>/cancel" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button class="slim outline secondary">Cancel</button>
+            </form>
+          </td>
+        </tr>
+      <% } %>
+      </tbody>
+    </table>
+    </figure>
+  <% } %>
+</section>
+
+<section>
+  <h4>Recent history</h4>
+  <% if (!history.length) { %>
+    <p><small>No resolved substitute requests yet.</small></p>
+  <% } else { %>
+    <figure>
+    <table>
+      <thead>
+        <tr><th>When</th><th>Class</th><th>Requested by</th><th>Status</th><th>Covered by</th><th>Note</th><th>Resolved</th></tr>
+      </thead>
+      <tbody>
+      <% for (const sr of history) { %>
+        <tr>
+          <td><%= fmtDt(sr.starts_at) %></td>
+          <td>
+            <a href="/admin/instances/<%= sr.class_instance_id %>"><%= sr.class_name %></a>
+            <% if (sr.location_name) { %> <span class="badge badge-muted"><%= sr.location_name %></span><% } %>
+          </td>
+          <td><%= sr.requested_by_name %></td>
+          <td>
+            <% if (sr.status === 'claimed') { %>
+              <span class="badge badge-brand">claimed</span>
+            <% } else { %>
+              <span class="badge badge-muted">cancelled</span>
+            <% } %>
+          </td>
+          <td><%= sr.claimed_by_name || '-' %></td>
+          <td><%= sr.note || '-' %></td>
+          <td><%= sr.resolved_at ? fmtDt(sr.resolved_at) : '-' %></td>
+        </tr>
+      <% } %>
+      </tbody>
+    </table>
+    </figure>
+  <% } %>
+</section>
+<%- include('../partials/foot') %>

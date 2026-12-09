@@ -1,45 +1,133 @@
 <%- include('../partials/head', { adminNav: false }) %>
-<hgroup>
-  <h2>Class schedule</h2>
-  <p>Next 14 days</p>
-</hgroup>
-<form method="get" action="/" class="grid filters">
-  <select name="type" onchange="this.form.submit()">
+<%
+  const buildScheduleUrl = (dayVal) => {
+    const p = [];
+    if (dayVal) p.push('day=' + encodeURIComponent(dayVal));
+    if (filterType) p.push('type=' + encodeURIComponent(filterType));
+    if (filterInstructor) p.push('instructor=' + encodeURIComponent(filterInstructor));
+    if (filterLocation) p.push('location=' + encodeURIComponent(filterLocation));
+    return p.length ? '/?' + p.join('&') : '/';
+  };
+  const initialsOf = (name) => String(name || '').trim().split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+%>
+<section class="studio-hero">
+  <div class="studio-hero-copy">
+    <span class="studio-hero-eyebrow">Class schedule</span>
+    <h1><%= settings.studio_name || 'Studio OS' %></h1>
+    <p class="studio-hero-tagline"><%= settings.studio_tagline || 'Small-group sessions, mindful movement, and effortless booking for the next 14 days.' %></p>
+    <div class="studio-hero-meta">
+      <% if (settings.studio_address) { %>
+        <span class="hero-pill"><%= settings.studio_address %></span>
+      <% } %>
+      <% if (studioWebsite) { %>
+        <a href="<%= studioWebsite %>" target="_blank" rel="noopener" class="hero-pill">Studio website</a>
+      <% } %>
+    </div>
+  </div>
+  <div class="studio-hero-actions">
+    <a href="/buy" role="button" class="slim">Passes &amp; memberships</a>
+    <a href="/appointments" role="button" class="slim outline">1:1 Sessions</a>
+    <a href="/workshops" role="button" class="slim outline">Workshops</a>
+  </div>
+</section>
+
+<nav class="date-strip" aria-label="Filter schedule by day">
+  <a href="<%= buildScheduleUrl('') %>" class="date-pill <%= !filterDay ? 'active' : '' %>">
+    <span class="date-pill-weekday">Next</span>
+    <span class="date-pill-num">14d</span>
+    <span class="date-pill-count"><%= typeof allCount === 'number' ? allCount : instances.length %></span>
+  </a>
+  <% if (typeof days !== 'undefined' && Array.isArray(days)) { %>
+    <% for (const d of days) { %>
+      <a href="<%= buildScheduleUrl(d.date) %>" class="date-pill <%= filterDay === d.date ? 'active' : '' %> <%= d.count === 0 ? 'is-empty' : '' %>" aria-label="<%= d.weekday %> <%= d.dayNum %> (<%= d.count %> classes)">
+        <span class="date-pill-weekday"><%= d.isToday ? 'Today' : d.weekday %></span>
+        <span class="date-pill-num"><%= d.dayNum %></span>
+        <span class="date-pill-count"><%= d.count %></span>
+      </a>
+    <% } %>
+  <% } %>
+</nav>
+
+<form method="get" action="/" class="filters">
+  <% if (filterDay) { %><input type="hidden" name="day" value="<%= filterDay %>"><% } %>
+  <select name="type" onchange="this.form.submit()" aria-label="Filter by class type">
     <option value="">All classes</option>
     <% for (const t of types) { %>
       <option value="<%= t.id %>" <%= filterType === t.id ? 'selected' : '' %>><%= t.name %></option>
     <% } %>
   </select>
-  <select name="instructor" onchange="this.form.submit()">
+  <select name="instructor" onchange="this.form.submit()" aria-label="Filter by instructor">
     <option value="">All instructors</option>
     <% for (const i of instructors) { %>
       <option value="<%= i.id %>" <%= filterInstructor === i.id ? 'selected' : '' %>><%= i.name %></option>
     <% } %>
   </select>
+  <% if (locations.length > 1) { %>
+    <select name="location" onchange="this.form.submit()" aria-label="Filter by location">
+      <option value="">All locations</option>
+      <% for (const l of locations) { %>
+        <option value="<%= l.id %>" <%= filterLocation === l.id ? 'selected' : '' %>><%= l.name %></option>
+      <% } %>
+    </select>
+  <% } %>
+  <% if (filterDay || filterType || filterInstructor || filterLocation) { %>
+    <a href="/" role="button" class="slim outline secondary">Reset</a>
+  <% } %>
 </form>
+
 <% if (!instances.length) { %>
-  <article>No upcoming classes match. Check back soon!</article>
+  <article class="empty-state">
+    <strong>No upcoming classes match this view.</strong>
+    <p>Try clearing a filter or choosing another day on the calendar strip.</p>
+    <% if (filterDay || filterType || filterInstructor || filterLocation) { %>
+      <p style="margin-top: 0.75rem;"><a href="/" role="button" class="slim outline">Show all 14 days</a></p>
+    <% } %>
+  </article>
 <% } %>
 <%
   let lastDay = '';
   for (const inst of instances) {
     const day = fmtDt(inst.starts_at, { weekday: 'long', day: 'numeric', month: 'long', hour: undefined, minute: undefined });
+    const left = inst.capacity - inst.booked_count;
+    const fillPct = Math.min(100, Math.round((inst.booked_count / Math.max(1, inst.capacity)) * 100));
+    const capState = left <= 0 ? 'is-full' : (left <= 2 ? 'is-low' : '');
 %>
   <% if (day !== lastDay) { lastDay = day; %><h4 class="day-header"><%= day %></h4><% } %>
   <article class="class-row" style="border-left: 6px solid <%= inst.color %>">
-    <div class="grid">
-      <div>
-        <strong><%= fmtDt(inst.starts_at, { weekday: undefined, day: undefined, month: undefined }) %></strong>
-        · <a href="/class/<%= inst.id %>"><%= inst.class_name %></a>
-        <% if (inst.instructor_name) { %><small>with <%= inst.instructor_name %></small><% } %>
+    <div class="class-card-layout">
+      <div class="class-time-col">
+        <span class="class-time-main"><%= fmtDt(inst.starts_at, { weekday: undefined, day: undefined, month: undefined }) %></span>
+        <span class="class-duration-pill"><%= inst.duration_min %> min</span>
       </div>
-      <div class="right">
-        <% const left = inst.capacity - inst.booked_count; %>
+      <div class="class-main-col">
+        <div class="class-title-row">
+          <a href="/class/<%= inst.id %>"><%= inst.class_name %></a>
+          <span class="badge badge-brand"><%= inst.credits_required %> credit<%= inst.credits_required === 1 ? '' : 's' %></span>
+        </div>
+        <div class="class-meta-row">
+          <% if (inst.instructor_name) { %>
+            <span class="instructor-chip">
+              <span class="avatar-initials" aria-hidden="true"><%= initialsOf(inst.instructor_name) %></span>
+              <span><%= inst.instructor_name %></span>
+            </span>
+          <% } %>
+          <% if (inst.location_name) { %><span class="badge badge-muted"><%= inst.location_name %></span><% } %>
+        </div>
+      </div>
+      <div class="class-action-col">
+        <div class="capacity-meter">
+          <% if (left > 0) { %>
+            <span class="capacity-label <%= capState %>"><%= left %> spot<%= left === 1 ? '' : 's' %> left</span>
+          <% } else { %>
+            <span class="capacity-label is-full">Full<% if (inst.waitlist_count) { %> · <%= inst.waitlist_count %> waitlisted<% } %></span>
+          <% } %>
+          <div class="capacity-bar" aria-hidden="true">
+            <div class="capacity-fill <%= capState %>" style="width: <%= fillPct %>%"></div>
+          </div>
+        </div>
         <% if (left > 0) { %>
-          <small><%= left %> spot<%= left === 1 ? '' : 's' %> left</small>
           <a href="/class/<%= inst.id %>" role="button" class="slim">Book</a>
         <% } else { %>
-          <small>Full<% if (inst.waitlist_count) { %> · <%= inst.waitlist_count %> waitlisted<% } %></small>
           <a href="/class/<%= inst.id %>" role="button" class="slim outline">Join waitlist</a>
         <% } %>
       </div>

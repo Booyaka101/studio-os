@@ -14,7 +14,7 @@ export function generateInstances(db, { now } = {}) {
   const horizonWeeks = Number(getSetting(db, 'horizon_weeks', '8'));
   const today = localDateStr(tz, now || new Date());
   const rules = db.prepare(
-    `SELECT sr.*, ct.capacity AS type_capacity, ct.duration_min
+    `SELECT sr.*, ct.capacity AS type_capacity, ct.duration_min, ct.spot_layout_id
      FROM schedule_rules sr JOIN class_types ct ON ct.id = sr.class_type_id
      WHERE sr.active = 1 AND ct.active = 1`
   ).all();
@@ -22,8 +22,8 @@ export function generateInstances(db, { now } = {}) {
 
   const insert = db.prepare(
     `INSERT OR IGNORE INTO class_instances
-     (class_type_id, instructor_id, rule_id, starts_at, duration_min, capacity, status)
-     VALUES (?, ?, ?, ?, ?, ?, 'scheduled')`
+     (class_type_id, instructor_id, rule_id, starts_at, duration_min, capacity, status, spot_layout_id, location_id)
+     VALUES (?, ?, ?, ?, ?, ?, 'scheduled', ?, ?)`
   );
   let created = 0;
   db.transaction(() => {
@@ -38,7 +38,8 @@ export function generateInstances(db, { now } = {}) {
         const startsAt = zonedToUtc(tz, y, m, d, hh, mm).toISOString().replace(/\.\d{3}Z$/, 'Z');
         const r = insert.run(
           rule.class_type_id, rule.instructor_id, rule.id, startsAt,
-          rule.duration_min, rule.capacity_override ?? rule.type_capacity
+          rule.duration_min, rule.capacity_override ?? rule.type_capacity,
+          rule.spot_layout_id ?? null, rule.location_id ?? null
         );
         created += r.changes;
       }
@@ -47,8 +48,8 @@ export function generateInstances(db, { now } = {}) {
   return created;
 }
 
-/** Upcoming scheduled instances joined with type + instructor, for listings. */
-export function upcomingInstances(db, { days = 14, from, classTypeId, instructorId, includeCancelled = false } = {}) {
+/** Upcoming scheduled instances joined with type + instructor + location, for listings. */
+export function upcomingInstances(db, { days = 14, from, classTypeId, instructorId, locationId, includeCancelled = false } = {}) {
   const fromMs = new Date(from || new Date()).getTime();
   // Stored starts_at values have whole-second precision. Ceil both bounds to
   // preserve [from, to) semantics while keeping indexed text comparisons valid.
@@ -58,6 +59,7 @@ export function upcomingInstances(db, { days = 14, from, classTypeId, instructor
   let sql = `
     SELECT ci.*, ct.name AS class_name, ct.color, ct.credits_required, ct.drop_in_price_cents,
            ct.description AS class_description, i.name AS instructor_name,
+           l.name AS location_name, l.address AS location_address,
            (SELECT COUNT(*) FROM bookings b WHERE b.class_instance_id = ci.id
               AND b.status IN ('booked','attended','no_show')) AS booked_count,
            (SELECT COUNT(*) FROM bookings b WHERE b.class_instance_id = ci.id
@@ -65,11 +67,13 @@ export function upcomingInstances(db, { days = 14, from, classTypeId, instructor
     FROM class_instances ci
     JOIN class_types ct ON ct.id = ci.class_type_id
     LEFT JOIN instructors i ON i.id = ci.instructor_id
+    LEFT JOIN locations l ON l.id = ci.location_id
     WHERE ci.starts_at >= ? AND ci.starts_at < ?`;
   const params = [fromIso, toIso];
   if (!includeCancelled) sql += " AND ci.status = 'scheduled'";
   if (classTypeId) { sql += ' AND ci.class_type_id = ?'; params.push(classTypeId); }
   if (instructorId) { sql += ' AND ci.instructor_id = ?'; params.push(instructorId); }
+  if (locationId) { sql += ' AND ci.location_id = ?'; params.push(locationId); }
   sql += ' ORDER BY ci.starts_at';
   return db.prepare(sql).all(...params);
 }

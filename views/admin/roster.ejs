@@ -3,15 +3,26 @@
   <h3><%= inst.class_name %> roster</h3>
   <p><%= fmtDt(inst.starts_at) %> · <%= roster.length %>/<%= inst.capacity %> booked
      <% if (inst.instructor_name) { %> · <%= inst.instructor_name %><% } %>
+     <% if (inst.location_name) { %> · <span class="badge badge-muted"><%= inst.location_name %></span><% } %>
      <% if (inst.status === 'cancelled') { %> · <mark>CANCELLED</mark><% } %></p>
 </hgroup>
 <% if (inst.notes) { %><p><small><%= inst.notes %></small></p><% } %>
+<% const hasSpots = Boolean(spotMap || roster.some((b) => b.spot_label)); %>
+<figure>
 <table>
-  <thead><tr><th>Client</th><th>Paid with</th><th>Status</th><th>Actions</th></tr></thead>
+  <thead><tr><th>Client</th><% if (hasSpots) { %><th>Spot</th><% } %><th>Paid with</th><th>Status</th><th>Actions</th></tr></thead>
   <tbody>
   <% for (const b of roster) { %>
     <tr>
-      <td><a href="/admin/clients/<%= b.client_id %>"><%= b.client_name %></a><br><small><%= b.email %></small></td>
+      <td>
+        <a href="/admin/clients/<%= b.client_id %>"><%= b.client_name %></a>
+        <% for (const tag of parseTags(b.tags)) { %><span class="badge badge-muted tag-badge"><%= tag %></span><% } %>
+        <% const alert = typeof intakeAlerts !== 'undefined' && intakeAlerts && intakeAlerts[b.client_id]; %>
+        <% if (alert && alert.hasInjury) { %><span class="badge alert-pill-danger" title="<%= alert.injuriesNotes %>">Injury: <%= alert.injuriesNotes.length > 40 ? alert.injuriesNotes.slice(0, 40) + '...' : alert.injuriesNotes %></span><% } %>
+        <% if (alert && alert.prenatal) { %><span class="badge alert-pill-prenatal">Prenatal</span><% } %>
+        <br><small><%= b.email %></small>
+      </td>
+      <% if (hasSpots) { %><td><% if (b.spot_label) { %><mark class="spot-badge"><%= b.spot_label %></mark><% } else { %>-<% } %></td><% } %>
       <td><%= b.paid_with.replace(/_/g, ' ') %></td>
       <td><%= b.status %></td>
       <td>
@@ -24,14 +35,20 @@
       </td>
     </tr>
   <% } %>
-  <% if (!roster.length) { %><tr><td colspan="4">No bookings yet.</td></tr><% } %>
+  <% if (!roster.length) { %><tr><td colspan="<%= hasSpots ? 5 : 4 %>">No bookings yet.</td></tr><% } %>
   </tbody>
 </table>
+</figure>
 <% if (waitlist.length) { %>
   <h5>Waitlist (<%= waitlist.length %>)</h5>
   <ol>
   <% for (const b of waitlist) { %>
-    <li><a href="/admin/clients/<%= b.client_id %>"><%= b.client_name %></a> <small><%= b.email %></small>
+    <li><a href="/admin/clients/<%= b.client_id %>"><%= b.client_name %></a>
+      <% for (const tag of parseTags(b.tags)) { %><span class="badge badge-muted tag-badge"><%= tag %></span><% } %>
+      <% const wAlert = typeof intakeAlerts !== 'undefined' && intakeAlerts && intakeAlerts[b.client_id]; %>
+      <% if (wAlert && wAlert.hasInjury) { %><span class="badge alert-pill-danger" title="<%= wAlert.injuriesNotes %>">Injury: <%= wAlert.injuriesNotes.length > 40 ? wAlert.injuriesNotes.slice(0, 40) + '...' : wAlert.injuriesNotes %></span><% } %>
+      <% if (wAlert && wAlert.prenatal) { %><span class="badge alert-pill-prenatal">Prenatal</span><% } %>
+      <small><%= b.email %></small>
       <form method="post" action="/admin/bookings/<%= b.id %>/status" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <button name="status" value="cancelled" class="slim outline secondary">Remove</button>
       </form>
@@ -46,7 +63,7 @@
     <div class="grid">
       <label>Capacity <input type="number" name="capacity" min="1" required value="<%= inst.capacity %>"></label>
       <label>Instructor
-        <select name="instructor_id"><option value="">—</option>
+        <select name="instructor_id"><option value="">-</option>
           <% for (const i of instructors) { %><option value="<%= i.id %>" <%= i.id === inst.instructor_id ? 'selected' : '' %>><%= i.name %></option><% } %>
         </select>
       </label>
@@ -70,6 +87,16 @@
           <option value="comp">Comp (free)</option>
         </select>
       </label>
+      <% if (spotMap) { %>
+        <label>Spot
+          <select name="spot_label">
+            <option value="">Auto-assign</option>
+            <% for (const label of spotMap.availableLabels) { %>
+              <option value="<%= label %>"><%= label %></option>
+            <% } %>
+          </select>
+        </label>
+      <% } %>
     </div>
     <button>Add to class</button>
   </form>

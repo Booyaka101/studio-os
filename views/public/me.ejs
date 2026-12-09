@@ -1,17 +1,63 @@
 <%- include('../partials/head', { adminNav: false }) %>
-<hgroup>
-  <h2>Hi <%= clientInfo.name %></h2>
-  <p><%= clientInfo.email %></p>
-</hgroup>
+<%
+  const totalPassCredits = passes.reduce((sum, p) => sum + (p.credits_remaining || 0), 0);
+  const bookedCount = bookings.filter((b) => b.status === 'booked').length;
+  const waitlistCount = bookings.filter((b) => b.status === 'waitlist').length;
+%>
+<section class="studio-hero" style="margin-bottom: 1.15rem;">
+  <div class="studio-hero-copy">
+    <span class="studio-hero-eyebrow">Client portal</span>
+    <h1>Hi <%= clientInfo.name %></h1>
+    <p class="studio-hero-tagline">
+      <%= clientInfo.email %>
+      · Waiver status:
+      <% if (clientInfo.waiver_signed_at) { %>
+        <span class="badge badge-success">Signed <%= fmtDt(clientInfo.waiver_signed_at, { hour: undefined, minute: undefined }) %></span>
+      <% } else { %>
+        <span class="badge badge-warn">Not signed</span>
+      <% } %>
+    </p>
+  </div>
+  <div class="studio-hero-actions">
+    <a href="/" role="button" class="slim">Book a class</a>
+    <a href="/buy" role="button" class="slim outline">Passes</a>
+  </div>
+</section>
+
+<div class="kpi-grid">
+  <article class="kpi-card">
+    <span class="kpi-label">Upcoming bookings</span>
+    <span class="kpi-value"><%= bookings.length %></span>
+    <span class="kpi-sub"><%= bookedCount %> confirmed<% if (waitlistCount) { %> · <%= waitlistCount %> waitlisted<% } %></span>
+  </article>
+  <article class="kpi-card">
+    <span class="kpi-label">Active pass credits</span>
+    <span class="kpi-value"><%= totalPassCredits %></span>
+    <span class="kpi-sub"><%= passes.length %> active pack<%= passes.length === 1 ? '' : 's' %><% if (memberships.length) { %> · <%= memberships.length %> membership<%= memberships.length === 1 ? '' : 's' %><% } %></span>
+  </article>
+  <article class="kpi-card">
+    <span class="kpi-label">Referrals rewarded</span>
+    <span class="kpi-value"><%= referralStats.rewarded_count %></span>
+    <span class="kpi-sub"><%= referralStats.credits_earned %> bonus credit<%= referralStats.credits_earned === 1 ? '' : 's' %> earned</span>
+  </article>
+</div>
+
 <section>
   <h4>Upcoming bookings</h4>
-  <% if (!bookings.length) { %><p>No upcoming bookings. <a href="/">Browse the schedule</a></p><% } %>
+  <% if (!bookings.length) { %>
+    <article class="empty-state">
+      <strong>No upcoming bookings.</strong>
+      <p><a href="/">Browse the schedule</a> to reserve your next spot.</p>
+    </article>
+  <% } %>
   <% for (const b of bookings) { %>
     <article class="class-row">
       <div class="grid">
         <div>
-          <strong><%= b.class_name %></strong> · <%= fmtDt(b.starts_at) %>
+          <strong><%= b.class_name %></strong> · <span class="tabular-nums"><%= fmtDt(b.starts_at) %></span>
           <% if (b.instructor_name) { %><small>with <%= b.instructor_name %></small><% } %>
+          <% if (b.location_name) { %><span class="badge badge-muted"><%= b.location_name %></span><% } %>
+          <% if (b.spot_label && b.status === 'booked') { %><mark class="spot-badge"><%= b.spot_label %></mark><% } %>
           <% if (b.status === 'waitlist') { %><mark>waitlist</mark><% } %>
         </div>
         <div class="right">
@@ -44,29 +90,165 @@
     <h4>Class packs</h4>
     <% if (!passes.length) { %><p><small>No active packs. <a href="/buy">Buy one</a></small></p><% } %>
     <% for (const p of passes) { %>
-      <p><strong><%= p.name %></strong>: <%= p.credits_remaining %>/<%= p.credits_total %> credits left
+      <p><strong><%= p.name %></strong>: <span class="tabular-nums"><%= p.credits_remaining %>/<%= p.credits_total %></span> credits left
       <% if (p.expires_on) { %><small>· expires <%= p.expires_on %></small><% } %></p>
+    <% } %>
+    <% if (hasLowCreditPass) { %>
+      <p><a href="/buy" role="button" class="slim">Top up / buy another pack</a></p>
     <% } %>
   </section>
   <section>
     <h4>Memberships</h4>
     <% if (!memberships.length) { %><p><small>No active membership.</small></p><% } %>
     <% for (const m of memberships) { %>
-      <p><strong><%= m.plan_name %></strong> —
+      <p><strong><%= m.plan_name %></strong> -
       <%= m.unlimited ? 'unlimited' : `${Math.max(0, (m.credits_per_month || 0) - m.credits_used_this_cycle)} of ${m.credits_per_month} classes left this cycle` %></p>
     <% } %>
   </section>
 </div>
+<% if (stripeConfigured && clientInfo.stripe_customer_id) { %>
 <article>
-  <h5>Email preferences</h5>
+  <h5>Billing &amp; payment methods</h5>
+  <p><small>Manage your saved card, view invoices, or update your billing details via Stripe.</small></p>
+  <form method="post" action="/me/billing-portal" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="token" value="<%= token %>">
+    <button class="slim outline">Manage billing &amp; card</button>
+  </form>
+</article>
+<% } %>
+<% if (pendingFees && pendingFees.length) { %>
+<section>
+  <h4>Pending fees</h4>
+  <figure>
+  <table>
+    <thead><tr><th>Date</th><th>Reason</th><th>Class</th><th>Amount</th><th>Action</th></tr></thead>
+    <tbody>
+    <% for (const f of pendingFees) { %>
+      <tr>
+        <td class="tabular-nums"><%= fmtDt(f.created_at, { hour: undefined, minute: undefined }) %></td>
+        <td><%= f.kind === 'no_show' ? 'No-show fee' : 'Late cancellation fee' %></td>
+        <td><%= f.class_name ? `${f.class_name} (${fmtDt(f.starts_at)})` : 'Studio fee' %></td>
+        <td class="tabular-nums"><%= fmtMoney(f.amount_cents) %></td>
+        <td>
+          <% if (stripeConfigured) { %>
+            <form method="post" action="/me/fees/<%= f.id %>/pay" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <input type="hidden" name="token" value="<%= token %>">
+              <button class="slim">Pay fee online</button>
+            </form>
+          <% } else { %>
+            <small>Pay at studio</small>
+          <% } %>
+        </td>
+      </tr>
+    <% } %>
+    </tbody>
+  </table>
+  </figure>
+</section>
+<% } %>
+<section>
+  <h4>Payment history</h4>
+  <% if (!payments.length) { %><p><small>No payments yet.</small></p><% } else { %>
+  <figure>
+  <table>
+    <thead><tr><th>Date</th><th>Item</th><th>Amount</th><th>Method</th><th>Status</th></tr></thead>
+    <tbody>
+    <% for (const p of payments) { %>
+      <tr>
+        <td class="tabular-nums"><%= fmtDt(p.created_at, { hour: undefined, minute: undefined }) %></td>
+        <td><%= p.reference || p.what.replace(/_/g, ' ') %></td>
+        <td class="tabular-nums"><%= fmtMoney(p.amount_cents) %></td>
+        <td><%= p.method === 'fps' ? 'FPS' : p.method %></td>
+        <td><% if (p.status === 'pending') { %><mark><%= p.status %></mark><% } else { %><%= p.status %><% } %></td>
+      </tr>
+    <% } %>
+    </tbody>
+  </table>
+  </figure>
+  <% } %>
+</section>
+<article>
+  <h5>Refer a friend</h5>
+  <p>
+    <small>
+      <% if (referralRewardCredits > 0) { %>
+        Share your personal referral link. When a new friend completes their first booking or pass purchase, you get <strong><%= referralRewardCredits %></strong> bonus credit<%= referralRewardCredits === 1 ? '' : 's' %>.
+      <% } else { %>
+        Your personal referral link (referral rewards are currently paused).
+      <% } %>
+    </small>
+  </p>
+  <div class="grid">
+    <input type="text" readonly value="<%= referralUrl %>" id="referral-share-url" aria-label="Personal referral link" onclick="this.select()">
+    <div>
+      <button type="button" class="slim outline" onclick="(function(btn){var inp=document.getElementById('referral-share-url');if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(inp.value).then(function(){btn.textContent='Copied';});}else{inp.select();document.execCommand('copy');btn.textContent='Copied';}})(this)">Copy referral link</button>
+    </div>
+  </div>
+  <p class="slim-row">
+    <small>
+      Code: <strong><%= referralCode %></strong>
+      · Referrals rewarded: <strong><%= referralStats.rewarded_count %></strong>
+      (<%= referralStats.total_count %> total, <%= referralStats.credits_earned %> bonus credit<%= referralStats.credits_earned === 1 ? '' : 's' %> earned)
+    </small>
+  </p>
+</article>
+<article>
+  <h5>Notification preferences</h5>
   <form method="post" action="/me/preferences"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <input type="hidden" name="token" value="<%= token %>">
     <label>
       <input type="checkbox" name="email_reminders" value="1" <%= clientInfo.email_reminders ? 'checked' : '' %>>
       Send me automated class reminders and expiring-pass notices
     </label>
-    <p><small>Booking confirmations, cancellations, waitlist promotions, and sign-in links are always sent.</small></p>
+    <label>Phone number
+      <input type="tel" name="phone" value="<%= clientInfo.phone || '' %>" placeholder="+85291234567">
+    </label>
+    <label>
+      <input type="checkbox" name="sms_reminders" value="1" <%= clientInfo.sms_reminders ? 'checked' : '' %>>
+      Send me SMS reminders &amp; waitlist alerts
+    </label>
+    <p><small>Booking confirmations, cancellations, waitlist promotions, and sign-in links are always sent by email.</small></p>
     <button class="slim outline">Save preferences</button>
+  </form>
+</article>
+<% const intakeProfile = typeof intake !== 'undefined' && intake ? intake : {}; %>
+<article>
+  <h5>Health &amp; intake profile</h5>
+  <p><small>Share emergency contacts, injuries, or prenatal notes so instructors can support your practice safely.</small></p>
+  <form method="post" action="/me/intake"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="token" value="<%= token %>">
+    <div class="grid">
+      <label>Emergency contact name
+        <input type="text" name="emergency_contact_name" value="<%= intakeProfile.emergency_contact_name || '' %>">
+      </label>
+      <label>Emergency contact phone
+        <input type="tel" name="emergency_contact_phone" value="<%= intakeProfile.emergency_contact_phone || '' %>">
+      </label>
+    </div>
+    <div class="grid">
+      <label>Experience level
+        <select name="experience_level">
+          <option value="">Select level</option>
+          <option value="beginner" <%= intakeProfile.experience_level === 'beginner' ? 'selected' : '' %>>Beginner</option>
+          <option value="intermediate" <%= intakeProfile.experience_level === 'intermediate' ? 'selected' : '' %>>Intermediate</option>
+          <option value="advanced" <%= intakeProfile.experience_level === 'advanced' ? 'selected' : '' %>>Advanced</option>
+          <% if (intakeProfile.experience_level && !['beginner','intermediate','advanced'].includes(intakeProfile.experience_level)) { %>
+            <option value="<%= intakeProfile.experience_level %>" selected><%= intakeProfile.experience_level %></option>
+          <% } %>
+        </select>
+      </label>
+      <label>Goals
+        <input type="text" name="goals" value="<%= intakeProfile.goals || '' %>" placeholder="Strength, mobility, stress relief">
+      </label>
+    </div>
+    <label>Injuries or safety notes
+      <textarea name="injuries_notes" rows="2" placeholder="List any injuries, surgeries, or areas to avoid"><%= intakeProfile.injuries_notes || '' %></textarea>
+    </label>
+    <label>
+      <input type="checkbox" name="prenatal_postnatal" value="1" <%= intakeProfile.prenatal_postnatal ? 'checked' : '' %>>
+      Prenatal / postnatal
+    </label>
+    <button class="slim outline">Save health &amp; intake profile</button>
   </form>
 </article>
 <%- include('../partials/foot') %>

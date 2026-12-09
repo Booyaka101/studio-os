@@ -1,0 +1,67 @@
+<%- include('../partials/head') %>
+<h3>Spot layouts</h3>
+<p><small>Define optional room grids (Reformer, Bike, Mat) so clients can choose a spot when booking.</small></p>
+<details open>
+  <summary role="button" class="outline">Add spot layout</summary>
+  <form method="post" action="/admin/spots"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="grid">
+      <label>Layout name <input name="name" required placeholder="Reformer Studio"></label>
+      <label>Location
+        <select name="location_id">
+          <option value="">No location</option>
+          <% for (const loc of locations) { if (loc.active) { %>
+            <option value="<%= loc.id %>"><%= loc.name %></option>
+          <% } } %>
+        </select>
+      </label>
+      <label>Prefix <input name="prefix" value="Spot" placeholder="Reformer, Bike, Mat"></label>
+      <label>Rows <input type="number" name="rows" value="2" min="1" max="20" required></label>
+      <label>Columns <input type="number" name="cols" value="4" min="1" max="20" required></label>
+    </div>
+    <button>Create layout</button>
+  </form>
+</details>
+<% for (const l of layouts) { %>
+  <details>
+    <summary>
+      <strong><%= l.name %></strong> · <%= l.rows %>x<%= l.cols %> · <%= l.activeCount %> active spot<%= l.activeCount === 1 ? '' : 's' %>
+      <% if (l.location_name) { %> · <span class="badge badge-muted"><%= l.location_name %></span><% } %>
+      <%= l.active ? '' : ' · INACTIVE' %>
+    </summary>
+    <form method="post" action="/admin/spots/<%= l.id %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="grid">
+        <label>Layout name <input name="name" value="<%= l.name %>" required></label>
+        <label>Location
+          <select name="location_id">
+            <option value="">No location</option>
+            <% for (const loc of locations) { if (loc.active || loc.id === l.location_id) { %>
+              <option value="<%= loc.id %>" <%= loc.id === l.location_id ? 'selected' : '' %>><%= loc.name %><%= loc.active ? '' : ' (inactive)' %></option>
+            <% } } %>
+          </select>
+        </label>
+        <label>Reset prefix <input name="prefix" value="Spot"></label>
+        <label>Rows <input type="number" name="rows" value="<%= l.rows %>" min="1" max="20" required></label>
+        <label>Columns <input type="number" name="cols" value="<%= l.cols %>" min="1" max="20" required></label>
+      </div>
+      <p><small>Uncheck Active to turn a cell into an aisle or empty floor space.</small></p>
+      <div class="spot-editor-grid" style="grid-template-columns: repeat(<%= l.cols %>, minmax(110px, 1fr));">
+        <% for (const cell of l.cells) { %>
+          <div class="spot-editor-cell <%= cell.active ? '' : 'aisle' %>">
+            <small>R<%= cell.row %>C<%= cell.col %></small>
+            <input type="text" name="label_<%= cell.row %>_<%= cell.col %>" value="<%= cell.label %>" aria-label="Row <%= cell.row %> column <%= cell.col %> label">
+            <label class="spot-toggle">
+              <input type="checkbox" name="active_<%= cell.row %>_<%= cell.col %>" value="1" <%= cell.active ? 'checked' : '' %>>
+              Active
+            </label>
+          </div>
+        <% } %>
+      </div>
+      <div class="grid">
+        <button>Save layout</button>
+        <button name="action" value="regenerate" class="outline">Reset grid with prefix</button>
+        <button name="action" value="toggle" class="outline secondary"><%= l.active ? 'Deactivate' : 'Reactivate' %></button>
+      </div>
+    </form>
+  </details>
+<% } %>
+<%- include('../partials/foot') %>

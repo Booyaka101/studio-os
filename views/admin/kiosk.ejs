@@ -1,0 +1,67 @@
+<%- include('../partials/head', { adminNav: false }) %>
+<% if (!inst) { %>
+  <div class="kiosk-header">
+    <hgroup>
+      <h2>Front-Desk Check-In Kiosk</h2>
+      <p>Tap a class today to open its check-in screen.</p>
+    </hgroup>
+    <a href="/admin" role="button" class="outline slim">Exit kiosk</a>
+  </div>
+  <% if (!todayClasses.length) { %>
+    <article>
+      <p>No scheduled classes today.</p>
+    </article>
+  <% } else { %>
+    <div class="kiosk-grid">
+      <% for (const c of todayClasses) { %>
+        <a href="/admin/kiosk/<%= c.id %>" class="kiosk-class-card" style="border-top: 6px solid <%= c.color %>">
+          <strong class="kiosk-class-title"><%= c.class_name %></strong>
+          <span class="kiosk-class-meta"><%= fmtDt(c.starts_at) %><% if (c.instructor_name) { %> · <%= c.instructor_name %><% } %></span>
+          <span class="badge badge-brand"><%= c.attended_count %>/<%= c.booked_count %> checked in (cap <%= c.capacity %>)</span>
+        </a>
+      <% } %>
+    </div>
+  <% } %>
+<% } else { %>
+  <% const checkedInCount = roster.filter((b) => b.status === 'attended').length; %>
+  <div class="kiosk-header">
+    <hgroup>
+      <h2><%= inst.class_name %></h2>
+      <p>
+        <%= fmtDt(inst.starts_at) %>
+        <% if (inst.instructor_name) { %> · <%= inst.instructor_name %><% } %>
+        · <strong><%= checkedInCount %>/<%= roster.length %></strong> checked in
+      </p>
+    </hgroup>
+    <a href="/admin/kiosk" role="button" class="outline slim">&larr; Today's classes</a>
+  </div>
+  <% if (!roster.length) { %>
+    <article>
+      <p>No confirmed bookings for this class yet.</p>
+    </article>
+  <% } else { %>
+    <div class="kiosk-roster">
+      <% for (const b of roster) { %>
+        <article class="kiosk-row <%= b.status === 'attended' ? 'is-checked-in' : '' %>">
+          <div class="kiosk-attendee">
+            <strong class="kiosk-client-name"><%= b.client_name %></strong>
+            <div class="kiosk-badges">
+              <% if (b.spot_label) { %><mark class="spot-badge"><%= b.spot_label %></mark><% } %>
+              <% for (const tag of parseTags(b.tags)) { %><span class="badge badge-muted tag-badge"><%= tag %></span><% } %>
+              <% const alert = typeof intakeAlerts !== 'undefined' && intakeAlerts && intakeAlerts[b.client_id]; %>
+              <% if (alert && alert.hasInjury) { %><span class="badge alert-pill-danger" title="<%= alert.injuriesNotes %>">Injury: <%= alert.injuriesNotes.length > 40 ? alert.injuriesNotes.slice(0, 40) + '...' : alert.injuriesNotes %></span><% } %>
+              <% if (alert && alert.prenatal) { %><span class="badge alert-pill-prenatal">Prenatal</span><% } %>
+              <% if (b.status === 'no_show') { %><span class="badge badge-warn">No-show</span><% } %>
+            </div>
+          </div>
+          <form method="post" action="/admin/kiosk/<%= inst.id %>/checkin/<%= b.id %>" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button type="submit" class="kiosk-checkin-btn <%= b.status === 'attended' ? 'checked-in' : 'outline' %>">
+              <%= b.status === 'attended' ? 'Checked In' : 'Tap to Check In' %>
+            </button>
+          </form>
+        </article>
+      <% } %>
+    </div>
+  <% } %>
+<% } %>
+<%- include('../partials/foot') %>

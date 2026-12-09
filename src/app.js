@@ -5,26 +5,43 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getSetting, allSettings } from './db/index.js';
 import { formatInTz } from './lib/time.js';
+import { sanitizeBrandColor, sanitizeHttpUrl } from './lib/branding.js';
 import { createRateLimiter } from './lib/ratelimit.js';
 import { createMailer } from './services/mailer.js';
+import { createSmsService } from './services/sms.js';
 import { createStripeService } from './services/stripe.js';
 import { createTotpService } from './services/totp.js';
 import setupRoutes from './routes/setup.js';
 import authRoutes from './routes/auth.js';
 import publicRoutes from './routes/public.js';
+import workshopsRoutes from './routes/workshops.js';
+import appointmentsRoutes from './routes/appointments.js';
+import giftCardRoutes from './routes/giftcards.js';
+import embedRoutes from './routes/embed.js';
 import meRoutes from './routes/me.js';
 import adminRoutes from './routes/admin.js';
+import adminKioskRoutes from './routes/admin_kiosk.js';
+import adminSpotsRoutes from './routes/admin_spots.js';
+import adminPromoRoutes from './routes/admin_promos.js';
+import adminLocationsRoutes from './routes/admin_locations.js';
+import adminWorkshopsRoutes from './routes/admin_workshops.js';
+import adminAppointmentsRoutes from './routes/admin_appointments.js';
+import adminGiftCardRoutes from './routes/admin_giftcards.js';
+import adminPosRoutes from './routes/admin_pos.js';
+import adminCampaignsRoutes from './routes/admin_campaigns.js';
+import adminSubsRoutes from './routes/admin_subs.js';
 import instructorRoutes from './routes/instructor.js';
 import webhookRoutes from './routes/webhooks.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const VALID_HOST_RE = /^(?:[a-zA-Z0-9.-]+|\[[0-9a-fA-F:]+\])(?::\d{1,5})?$/;
 
 /**
  * Build the Express app. Dependencies are injectable for tests:
- * createApp({ db, mailer?, stripeService?, env?, now? })
+ * createApp({ db, mailer?, smsService?, stripeService?, env?, now? })
  * `now` (clock) is used by the rate limiters so tests can move time.
  */
-export function createApp({ db, mailer, stripeService, env = process.env, now = Date.now }) {
+export function createApp({ db, mailer, smsService, stripeService, env = process.env, now = Date.now }) {
   const app = express();
   app.set('view engine', 'ejs');
   app.set('views', path.join(__dirname, '..', 'views'));
@@ -39,19 +56,28 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
     app.set('trust proxy', Number.isInteger(n) && n > 0 ? n : env.TRUST_PROXY);
   }
 
+  if (env.NODE_ENV === 'production' && !env.BASE_URL) {
+    console.warn('[security] BASE_URL is unset in production; set BASE_URL to prevent Host-header poisoning in magic links and redirects.');
+  }
+
   const services = {
     db,
     mailer: mailer || createMailer({ env }),
+    sms: smsService || createSmsService({ db, env }),
     stripe: stripeService || createStripeService({ env }),
     now,
     totp: createTotpService({ db, env, now }),
     baseUrl(req) {
-      return env.BASE_URL || `${req.protocol}://${req.get('host')}`;
+      if (env.BASE_URL) return env.BASE_URL;
+      const rawHost = String(req.get('host') || '').trim();
+      const safeHost = VALID_HOST_RE.test(rawHost) ? rawHost : 'localhost';
+      const proto = req.protocol === 'https' ? 'https' : 'http';
+      return `${proto}://${safeHost}`;
     },
   };
   app.locals.services = services;
 
-  // Stripe webhook needs the raw body for signature verification — mount
+  // Stripe webhook needs the raw body for signature verification - mount
   // before any body parser.
   app.use('/webhooks/stripe', express.raw({ type: '*/*' }), webhookRoutes(services));
 
@@ -59,6 +85,30 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
   // the 100kb default refused any studio with more than a few hundred clients.
   app.use('/admin/import', express.urlencoded({ extended: true, limit: '20mb' }));
   app.use(express.urlencoded({ extended: true }));
+
+  // Dynamic PWA manifest reflecting studio name and brand color (mounted before express.static).
+  app.get('/manifest.json', (req, res) => {
+    const studioName = getSetting(db, 'studio_name', '') || 'Studio OS';
+    const themeColor = sanitizeBrandColor(getSetting(db, 'brand_color', '#4f7cac'));
+    res.json({
+      name: studioName,
+      short_name: studioName,
+      description: 'Class schedule and bookings',
+      start_url: '/',
+      display: 'standalone',
+      background_color: '#ffffff',
+      theme_color: themeColor,
+      icons: [
+        {
+          src: '/js/icon.svg',
+          sizes: 'any',
+          type: 'image/svg+xml',
+          purpose: 'any',
+        },
+      ],
+    });
+  });
+
   app.use(express.static(path.join(__dirname, '..', 'public')));
   // A ceiling on everything else, well above what a busy front desk or a
   // shared studio wifi does. Static files don't count, and the Stripe
@@ -81,6 +131,9 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
     // today; this is so none can start to.
     const { app_secret: _secret, ...s } = allSettings(db);
     res.locals.settings = s;
+    res.locals.brandColor = sanitizeBrandColor(s.brand_color);
+    res.locals.logoUrl = sanitizeHttpUrl(s.logo_url);
+    res.locals.studioWebsite = sanitizeHttpUrl(s.studio_website);
     res.locals.tz = s.timezone || 'Asia/Hong_Kong';
     res.locals.currency = s.currency || 'HKD';
     res.locals.fmtDt = (iso, opts) => formatInTz(res.locals.tz, iso, opts);
@@ -98,8 +151,17 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
     res.locals.stripeKeySet = services.stripe.configured;
     res.locals.stripeWebhookSet = services.stripe.webhookConfigured;
     res.locals.smtpConfigured = services.mailer.smtpConfigured;
+    res.locals.smsConfigured = services.sms.twilioConfigured;
+    const rawRef = typeof req.query.ref === 'string' ? req.query.ref.trim().toUpperCase() : '';
+    if (rawRef && /^[A-Z0-9-]{4,24}$/.test(rawRef)) {
+      req.session.refCode = rawRef;
+    }
+    res.locals.refCode = (req.session && req.session.refCode) || '';
+    res.locals.currentPath = req.path;
     res.locals.flash = req.session ? req.session.flash : null;
     if (req.session) delete req.session.flash;
+    if (req.session && !req.session.csrf) req.session.csrf = crypto.randomBytes(24).toString('hex');
+    res.locals.csrfToken = (req.session && req.session.csrf) || '';
     next();
   });
 
@@ -108,11 +170,11 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
   const RL_WINDOW = 15 * 60 * 1000;
   app.post('/magic-link', createRateLimiter({
     windowMs: RL_WINDOW, max: 5, env, now,
-    message: 'Too many link requests — please wait 15 minutes and try again.',
+    message: 'Too many link requests - please wait 15 minutes and try again.',
   }));
   app.post('/admin/login', createRateLimiter({
     windowMs: RL_WINDOW, max: 10, env, now,
-    message: 'Too many login attempts — please wait 15 minutes and try again.',
+    message: 'Too many login attempts - please wait 15 minutes and try again.',
   }));
   app.post(['/admin/login/verify', '/staff/security/setup', '/staff/security/cancel', '/staff/security/enable',
     '/staff/security/disable', '/staff/security/regenerate'], createRateLimiter({
@@ -121,12 +183,28 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
   }));
   app.post(['/class/:id/book', '/buy/pack/:id', '/buy/membership/:id'], createRateLimiter({
     windowMs: RL_WINDOW, max: 30, env, now,
-    message: 'Too many booking attempts from your address — please wait a few minutes and try again.',
+    message: 'Too many booking attempts from your address - please wait a few minutes and try again.',
+  }));
+  app.post('/workshops/:id/register', createRateLimiter({
+    windowMs: RL_WINDOW, max: 30, env, now,
+    message: 'Too many registration attempts from your address - please wait a few minutes and try again.',
+  }));
+  app.post('/appointments/:typeId/book', createRateLimiter({
+    windowMs: RL_WINDOW, max: 30, env, now,
+    message: 'Too many booking attempts from your address - please wait a few minutes and try again.',
+  }));
+  app.post('/gift-cards/balance', createRateLimiter({
+    windowMs: RL_WINDOW, max: 30, env, now,
+    message: 'Too many balance lookup attempts. Please wait 15 minutes and try again.',
+  }));
+  app.post('/gift-cards/buy', createRateLimiter({
+    windowMs: RL_WINDOW, max: 20, env, now,
+    message: 'Too many gift card purchase attempts. Please wait 15 minutes and try again.',
   }));
 
   // CSRF protection: a random per-session token lives in the signed cookie
   // session and must be echoed back (hidden `_csrf` input or `x-csrf-token`
-  // header) on every state-changing request. /webhooks/stripe is exempt — it
+  // header) on every state-changing request. /webhooks/stripe is exempt - it
   // is mounted before this middleware and authenticated by Stripe signature.
   app.use((req, res, next) => {
     if (!req.session.csrf) req.session.csrf = crypto.randomBytes(24).toString('hex');
@@ -158,9 +236,23 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
 
   app.use('/setup', setupRoutes(services));
   app.use('/', authRoutes(services));
+  app.use('/admin/kiosk', adminKioskRoutes(services));
+  app.use('/admin/spots', adminSpotsRoutes(services));
+  app.use('/admin/promos', adminPromoRoutes(services));
+  app.use('/admin/locations', adminLocationsRoutes(services));
+  app.use('/admin/workshops', adminWorkshopsRoutes(services));
+  app.use('/admin/appointments', adminAppointmentsRoutes(services));
+  app.use('/admin/gift-cards', adminGiftCardRoutes(services));
+  app.use('/admin/pos', adminPosRoutes(services));
+  app.use('/admin/campaigns', adminCampaignsRoutes(services));
+  app.use('/admin/subs', adminSubsRoutes(services));
   app.use('/admin', adminRoutes(services));
   app.use('/instructor', instructorRoutes(services));
   app.use('/me', meRoutes(services));
+  app.use('/embed', embedRoutes(services));
+  app.use('/workshops', workshopsRoutes(services));
+  app.use('/appointments', appointmentsRoutes(services));
+  app.use('/gift-cards', giftCardRoutes(services));
   app.use('/', publicRoutes(services));
 
   // 404 + error handler
@@ -170,7 +262,15 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
     console.error('[error]', err);
     // Body-parser errors (oversized or malformed bodies) arrive before the
     // locals middleware has run, and the layout can't render without these.
-    res.locals = { settings: {}, user: null, flash: null, ...res.locals };
+    res.locals = {
+      settings: {}, user: null, flash: null,
+      brandColor: '#4f7cac', logoUrl: '', studioWebsite: '',
+      smsConfigured: services.sms.twilioConfigured,
+      refCode: '',
+      currentPath: '',
+      csrfToken: (req.session && req.session.csrf) || '',
+      ...res.locals,
+    };
     const status = err.status >= 400 && err.status < 500 ? err.status : 500;
     res.status(status).render('error', { title: 'Error', message: err.expose ? err.message : 'Something went wrong.' });
   });
