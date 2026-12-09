@@ -228,6 +228,7 @@
 <section>
   <h5>Pending fees</h5>
   <% if (!pendingFees.length) { %><p><small>None.</small></p><% } else { %>
+  <figure>
   <table>
     <thead><tr><th>Date</th><th>Kind</th><th>Class</th><th>Amount</th><th>Actions</th></tr></thead>
     <tbody>
@@ -252,6 +253,7 @@
     <% } %>
     </tbody>
   </table>
+  </figure>
   <% } %>
 </section>
 
@@ -280,6 +282,7 @@
 
 <section>
   <h5>Bookings</h5>
+  <figure>
   <table>
     <thead><tr><th>When</th><th>Class</th><th>Status</th><th>Paid with</th></tr></thead>
     <tbody>
@@ -294,5 +297,6 @@
     <% if (!bookings.length) { %><tr><td colspan="4">No bookings.</td></tr><% } %>
     </tbody>
   </table>
+  </figure>
 </section>
 <%- include('../partials/foot') %>

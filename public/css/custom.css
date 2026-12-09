@@ -21,6 +21,23 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+main > section,
+main article,
+.grid > *,
+figure {
+  min-width: 0;
+  max-width: 100%;
+}
+
+figure:has(table) {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin-inline: 0;
+}
+
 .narrow { max-width: 34rem; margin: 0 auto; }
 .right { text-align: right; }
 .tabular-nums { font-variant-numeric: tabular-nums; }
@@ -218,6 +235,7 @@ details.nav-dropdown > summary.active {
   font-weight: 600;
 }
 
+nav.admin-nav ul.nav-dropdown-menu,
 ul.nav-dropdown-menu {
   position: absolute;
   top: calc(100% + 0.35rem);
@@ -734,7 +752,22 @@ main article,
   margin: 0;
   border-radius: 9px;
 }
-.slim-select { display: inline-block; width: auto; padding: 0.25rem 1.5rem 0.25rem 0.5rem; font-size: 0.85rem; margin: 0; }
+.slim-select,
+select.slim-select,
+select.slim-select:not([multiple],[size]) {
+  display: inline-block;
+  width: auto;
+  height: auto;
+  min-height: 0;
+  line-height: 1.35;
+  font-size: 0.85rem;
+  margin: 0;
+  -webkit-appearance: auto;
+  appearance: auto;
+  background-image: none;
+  padding: 0.35rem 0.65rem;
+  padding-inline-end: 0.65rem;
+}
 .slim-row { margin: 0.25rem 0; }
 
 /* Flagship pricing grid & cards (/buy) */
@@ -879,6 +912,12 @@ details.checkout-drawer form button {
 }
 
 /* Class detail & spot floorplan */
+.class-detail-card,
+.class-booking-panel {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .class-detail-card {
   padding: 1.5rem 1.65rem;
 }
@@ -942,6 +981,9 @@ body.embed-body {
   padding: 1rem 1.15rem 1.15rem;
   margin-bottom: 1.1rem;
   background: var(--studio-surface);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .spot-legend {
@@ -1481,11 +1523,12 @@ label.spot-cell:has([type="radio"]) {
     width: 100%;
     margin-top: 0.25rem;
   }
+  nav.admin-nav ul.nav-dropdown-menu,
   ul.nav-dropdown-menu {
     position: static;
     width: 100%;
     max-width: 100%;
-    margin-top: 0.3rem;
+    margin: 0.3rem 0 0;
     box-shadow: var(--studio-shadow-xs);
   }
 }
