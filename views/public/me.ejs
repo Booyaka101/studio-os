@@ -89,14 +89,21 @@
   <% } %>
 </section>
 <article>
-  <h5>Email preferences</h5>
+  <h5>Notification preferences</h5>
   <form method="post" action="/me/preferences"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <input type="hidden" name="token" value="<%= token %>">
     <label>
       <input type="checkbox" name="email_reminders" value="1" <%= clientInfo.email_reminders ? 'checked' : '' %>>
       Send me automated class reminders and expiring-pass notices
     </label>
-    <p><small>Booking confirmations, cancellations, waitlist promotions, and sign-in links are always sent.</small></p>
+    <label>Phone number
+      <input type="tel" name="phone" value="<%= clientInfo.phone || '' %>" placeholder="+85291234567">
+    </label>
+    <label>
+      <input type="checkbox" name="sms_reminders" value="1" <%= clientInfo.sms_reminders ? 'checked' : '' %>>
+      Send me SMS reminders &amp; waitlist alerts
+    </label>
+    <p><small>Booking confirmations, cancellations, waitlist promotions, and sign-in links are always sent by email.</small></p>
     <button class="slim outline">Save preferences</button>
   </form>
 </article>
