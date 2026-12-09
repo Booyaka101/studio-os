@@ -17,6 +17,15 @@
       <label>Date <input type="date" name="date" required></label>
       <label>Time <input name="time" required pattern="[0-2][0-9]:[0-5][0-9]" placeholder="18:30"></label>
       <label>Capacity <input type="number" name="capacity" min="1" placeholder="(class default)"></label>
+      <label>Spot layout
+        <select name="spot_layout_id">
+          <option value="">(class default)</option>
+          <option value="none">None (no spot map)</option>
+          <% for (const l of layouts) { %>
+            <option value="<%= l.id %>"><%= l.name %> (<%= l.rows %>x<%= l.cols %>)</option>
+          <% } %>
+        </select>
+      </label>
     </div>
     <label>Notes <input name="notes"></label>
     <button>Create class</button>

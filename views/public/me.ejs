@@ -12,6 +12,7 @@
         <div>
           <strong><%= b.class_name %></strong> · <%= fmtDt(b.starts_at) %>
           <% if (b.instructor_name) { %><small>with <%= b.instructor_name %></small><% } %>
+          <% if (b.spot_label && b.status === 'booked') { %><mark class="spot-badge"><%= b.spot_label %></mark><% } %>
           <% if (b.status === 'waitlist') { %><mark>waitlist</mark><% } %>
         </div>
         <div class="right">

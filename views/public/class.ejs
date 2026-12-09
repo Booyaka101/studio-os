@@ -17,6 +17,34 @@
       <label>Your name <input name="name" value="<%= form.name || '' %>" placeholder="Jane Chan"></label>
       <label>Email <input type="email" name="email" required value="<%= form.email || '' %>" placeholder="you@example.com"></label>
     </div>
+    <% if (spotMap && !full) { %>
+      <fieldset class="spot-picker">
+        <legend>Choose your spot <small>(optional - leave blank to auto-assign)</small></legend>
+        <div class="spot-stage" aria-hidden="true">Front / Instructor</div>
+        <div class="spot-grid" style="grid-template-columns: repeat(<%= spotMap.layout.cols %>, minmax(4.5rem, 1fr));">
+          <% for (const cell of spotMap.cells) { %>
+            <% if (!cell.active) { %>
+              <div class="spot-aisle" style="grid-row: <%= cell.row %>; grid-column: <%= cell.col %>;" aria-hidden="true"></div>
+            <% } else { %>
+              <label class="spot-cell <%= cell.taken ? 'taken' : 'available' %>" style="grid-row: <%= cell.row %>; grid-column: <%= cell.col %>;">
+                <input
+                  type="radio"
+                  name="spot_label"
+                  value="<%= cell.label %>"
+                  aria-label="<%= cell.label %> (<%= cell.taken ? 'taken' : 'available' %>)"
+                  <%= cell.taken ? 'disabled' : '' %>
+                  <%= (!cell.taken && selectedSpot === cell.label) ? 'checked' : '' %>
+                >
+                <span class="spot-card">
+                  <strong class="spot-label"><%= cell.label %></strong>
+                  <small class="spot-state"><%= cell.taken ? 'Taken' : 'Open' %></small>
+                </span>
+              </label>
+            <% } %>
+          <% } %>
+        </div>
+      </fieldset>
+    <% } %>
     <details>
       <summary>Liability waiver (required for first booking)</summary>
       <div class="waiver-box"><%- waiverHtml %></div>

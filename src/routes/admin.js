@@ -8,6 +8,7 @@ import { generateInstances, upcomingInstances } from '../services/schedule.js';
 import {
   book, cancelBooking, cancelClass, markAttendance, updateInstance, BookingError,
 } from '../services/booking.js';
+import { getInstanceSpotMap } from '../services/spots.js';
 import { importClients, importPasses } from '../services/importer.js';
 import { emails } from '../services/mailer.js';
 import { notifyPromoted, notifyCancelled } from '../services/notify.js';
@@ -64,15 +65,21 @@ export default function adminRoutes(services) {
   // ---------------------------------------------------------- class types CRUD
   r.get('/class-types', (req, res) => {
     const types = db.prepare('SELECT * FROM class_types ORDER BY active DESC, name').all();
-    res.render('admin/class_types', { title: 'Class types', types });
+    const layouts = db.prepare('SELECT * FROM spot_layouts ORDER BY active DESC, name').all();
+    res.render('admin/class_types', { title: 'Class types', types, layouts });
   });
 
   r.post('/class-types', (req, res) => {
     const b = req.body;
+    const spotLayoutId = b.spot_layout_id ? Number(b.spot_layout_id) : null;
+    if (spotLayoutId && !db.prepare('SELECT id FROM spot_layouts WHERE id = ?').get(spotLayoutId)) {
+      req.session.flash = 'Selected spot layout not found.';
+      return res.redirect('/admin/class-types');
+    }
     db.prepare(
-      'INSERT INTO class_types (name, description, duration_min, capacity, drop_in_price_cents, credits_required, color) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      'INSERT INTO class_types (name, description, duration_min, capacity, drop_in_price_cents, credits_required, color, spot_layout_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     ).run(b.name, b.description || '', Number(b.duration_min) || 60, Number(b.capacity) || 10,
-      Math.round(Number(b.drop_in_price || 0) * 100), Number(b.credits_required) || 1, b.color || '#4f7cac');
+      Math.round(Number(b.drop_in_price || 0) * 100), Number(b.credits_required) || 1, b.color || '#4f7cac', spotLayoutId);
     audit(db, who(req), 'class_type_create', b.name);
     res.redirect('/admin/class-types');
   });
@@ -105,11 +112,16 @@ export default function adminRoutes(services) {
       }
       const type = db.prepare('SELECT capacity FROM class_types WHERE id = ?').get(req.params.id);
       if (!type) return res.redirect('/admin/class-types');
+      const spotLayoutId = b.spot_layout_id ? Number(b.spot_layout_id) : null;
+      if (spotLayoutId && !db.prepare('SELECT id FROM spot_layouts WHERE id = ?').get(spotLayoutId)) {
+        req.session.flash = 'Selected spot layout not found.';
+        return res.redirect('/admin/class-types');
+      }
       db.prepare(
-        'UPDATE class_types SET name=?, description=?, duration_min=?, capacity=?, drop_in_price_cents=?, credits_required=?, color=? WHERE id=?'
+        'UPDATE class_types SET name=?, description=?, duration_min=?, capacity=?, drop_in_price_cents=?, credits_required=?, color=?, spot_layout_id=? WHERE id=?'
       ).run(b.name, b.description || '', Number(b.duration_min) || 60, capacity,
         Math.round(Number(b.drop_in_price || 0) * 100), Number(b.credits_required) || 1,
-        b.color || '#4f7cac', req.params.id);
+        b.color || '#4f7cac', spotLayoutId, req.params.id);
       const ids = capacity === type.capacity ? [] : db.prepare(
         `SELECT ci.id FROM class_instances ci LEFT JOIN schedule_rules sr ON sr.id = ci.rule_id
          WHERE ci.class_type_id = ? AND ci.status = 'scheduled' AND ci.starts_at > ?
@@ -320,7 +332,8 @@ export default function adminRoutes(services) {
     const instances = upcomingInstances(db, { days: 14, includeCancelled: true });
     const types = db.prepare('SELECT * FROM class_types WHERE active = 1 ORDER BY name').all();
     const instructors = db.prepare('SELECT * FROM instructors WHERE active = 1 ORDER BY name').all();
-    res.render('admin/schedule', { title: 'Schedule', instances, types, instructors });
+    const layouts = db.prepare('SELECT * FROM spot_layouts WHERE active = 1 ORDER BY name').all();
+    res.render('admin/schedule', { title: 'Schedule', instances, types, instructors, layouts });
   });
 
   // one-off class instance
@@ -332,13 +345,24 @@ export default function adminRoutes(services) {
       req.session.flash = 'Class type, date (YYYY-MM-DD) and time (HH:MM) are required.';
       return res.redirect('/admin/schedule');
     }
+    let spotLayoutId = type.spot_layout_id ?? null;
+    if (b.spot_layout_id === 'none') {
+      spotLayoutId = null;
+    } else if (b.spot_layout_id) {
+      const lid = Number(b.spot_layout_id);
+      if (!Number.isInteger(lid) || !db.prepare('SELECT id FROM spot_layouts WHERE id = ?').get(lid)) {
+        req.session.flash = 'Selected spot layout not found.';
+        return res.redirect('/admin/schedule');
+      }
+      spotLayoutId = lid;
+    }
     const [y, m, d] = b.date.split('-').map(Number);
     const [hh, mm] = b.time.split(':').map(Number);
     const startsAt = zonedToUtc(tz, y, m, d, hh, mm).toISOString().replace(/\.\d{3}Z$/, 'Z');
     db.prepare(
-      "INSERT INTO class_instances (class_type_id, instructor_id, starts_at, duration_min, capacity, status, notes) VALUES (?, ?, ?, ?, ?, 'scheduled', ?)"
+      "INSERT INTO class_instances (class_type_id, instructor_id, starts_at, duration_min, capacity, status, notes, spot_layout_id) VALUES (?, ?, ?, ?, ?, 'scheduled', ?, ?)"
     ).run(type.id, Number(b.instructor_id) || null, startsAt, type.duration_min,
-      Number(b.capacity) || type.capacity, b.notes || '');
+      Number(b.capacity) || type.capacity, b.notes || '', spotLayoutId);
     audit(db, who(req), 'instance_create', startsAt);
     req.session.flash = 'One-off class created.';
     res.redirect('/admin/schedule');
@@ -388,7 +412,8 @@ export default function adminRoutes(services) {
     // A retired instructor still shows as the current one, so saving doesn't unassign them.
     const instructors = db.prepare('SELECT * FROM instructors WHERE active = 1 OR id = ? ORDER BY name')
       .all(inst.instructor_id);
-    res.render('admin/roster', { title: `Roster — ${inst.class_name}`, inst, roster, waitlist, instructors });
+    const spotMap = getInstanceSpotMap(db, inst.id);
+    res.render('admin/roster', { title: `Roster - ${inst.class_name}`, inst, roster, waitlist, instructors, spotMap });
   });
 
   r.post('/bookings/:id/status', (req, res) => {
@@ -463,7 +488,11 @@ export default function adminRoutes(services) {
         }
         const paidWith = req.body.paid_with === 'comp' ? 'comp'
           : (req.body.paid_with === 'auto' ? 'auto' : 'drop_in_manual');
-        book(db, client.id, Number(req.params.id), { paidWith, allowPast: true });
+        book(db, client.id, Number(req.params.id), {
+          paidWith,
+          allowPast: true,
+          spotLabel: req.body.spot_label || undefined,
+        });
       })();
       req.session.flash = 'Walk-in added.';
       audit(db, who(req), 'walkin_add', `instance:${req.params.id} ${email}`);

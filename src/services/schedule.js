@@ -14,7 +14,7 @@ export function generateInstances(db, { now } = {}) {
   const horizonWeeks = Number(getSetting(db, 'horizon_weeks', '8'));
   const today = localDateStr(tz, now || new Date());
   const rules = db.prepare(
-    `SELECT sr.*, ct.capacity AS type_capacity, ct.duration_min
+    `SELECT sr.*, ct.capacity AS type_capacity, ct.duration_min, ct.spot_layout_id
      FROM schedule_rules sr JOIN class_types ct ON ct.id = sr.class_type_id
      WHERE sr.active = 1 AND ct.active = 1`
   ).all();
@@ -22,8 +22,8 @@ export function generateInstances(db, { now } = {}) {
 
   const insert = db.prepare(
     `INSERT OR IGNORE INTO class_instances
-     (class_type_id, instructor_id, rule_id, starts_at, duration_min, capacity, status)
-     VALUES (?, ?, ?, ?, ?, ?, 'scheduled')`
+     (class_type_id, instructor_id, rule_id, starts_at, duration_min, capacity, status, spot_layout_id)
+     VALUES (?, ?, ?, ?, ?, ?, 'scheduled', ?)`
   );
   let created = 0;
   db.transaction(() => {
@@ -38,7 +38,8 @@ export function generateInstances(db, { now } = {}) {
         const startsAt = zonedToUtc(tz, y, m, d, hh, mm).toISOString().replace(/\.\d{3}Z$/, 'Z');
         const r = insert.run(
           rule.class_type_id, rule.instructor_id, rule.id, startsAt,
-          rule.duration_min, rule.capacity_override ?? rule.type_capacity
+          rule.duration_min, rule.capacity_override ?? rule.type_capacity,
+          rule.spot_layout_id ?? null
         );
         created += r.changes;
       }
