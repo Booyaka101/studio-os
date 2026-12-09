@@ -1,7 +1,15 @@
 <%- include('../partials/head', { adminNav: false }) %>
 <hgroup>
   <h2>Hi <%= clientInfo.name %></h2>
-  <p><%= clientInfo.email %></p>
+  <p>
+    <%= clientInfo.email %>
+    · Waiver status:
+    <% if (clientInfo.waiver_signed_at) { %>
+      <mark>Signed <%= fmtDt(clientInfo.waiver_signed_at, { hour: undefined, minute: undefined }) %></mark>
+    <% } else { %>
+      <mark>Not signed</mark>
+    <% } %>
+  </p>
 </hgroup>
 <section>
   <h4>Upcoming bookings</h4>
@@ -47,6 +55,9 @@
       <p><strong><%= p.name %></strong>: <%= p.credits_remaining %>/<%= p.credits_total %> credits left
       <% if (p.expires_on) { %><small>· expires <%= p.expires_on %></small><% } %></p>
     <% } %>
+    <% if (hasLowCreditPass) { %>
+      <p><a href="/buy" role="button" class="slim">Top up / buy another pack</a></p>
+    <% } %>
   </section>
   <section>
     <h4>Memberships</h4>
@@ -57,6 +68,25 @@
     <% } %>
   </section>
 </div>
+<section>
+  <h4>Payment history</h4>
+  <% if (!payments.length) { %><p><small>No payments yet.</small></p><% } else { %>
+  <table>
+    <thead><tr><th>Date</th><th>Item</th><th>Amount</th><th>Method</th><th>Status</th></tr></thead>
+    <tbody>
+    <% for (const p of payments) { %>
+      <tr>
+        <td><%= fmtDt(p.created_at, { hour: undefined, minute: undefined }) %></td>
+        <td><%= p.reference || p.what.replace(/_/g, ' ') %></td>
+        <td><%= fmtMoney(p.amount_cents) %></td>
+        <td><%= p.method === 'fps' ? 'FPS' : p.method %></td>
+        <td><% if (p.status === 'pending') { %><mark><%= p.status %></mark><% } else { %><%= p.status %><% } %></td>
+      </tr>
+    <% } %>
+    </tbody>
+  </table>
+  <% } %>
+</section>
 <article>
   <h5>Email preferences</h5>
   <form method="post" action="/me/preferences"><input type="hidden" name="_csrf" value="<%= csrfToken %>">

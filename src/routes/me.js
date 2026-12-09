@@ -5,7 +5,7 @@ import { cancelBooking, BookingError } from '../services/booking.js';
 import { getSetting, audit } from '../db/index.js';
 import { notifyPromoted, notifyCancelled } from '../services/notify.js';
 import { buildBookingIcs, buildCalendarFeedIcs, instanceFromBookingRow } from '../lib/ics.js';
-import { resolveNow } from '../lib/time.js';
+import { resolveNow, localDateStr } from '../lib/time.js';
 
 export default function meRoutes(services) {
   const { db } = services;
@@ -44,7 +44,10 @@ export default function meRoutes(services) {
     const auth = requireClient(req, res);
     if (!auth) return;
     const { client, token } = auth;
-    const nowIso = resolveNow(services.now).toISOString();
+    const nowDate = resolveNow(services.now);
+    const nowIso = nowDate.toISOString();
+    const tz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
+    const today = localDateStr(tz, nowDate);
     const bookings = db.prepare(
       `SELECT b.*, ci.starts_at, ci.status AS instance_status, ct.name AS class_name,
               i.name AS instructor_name
@@ -61,12 +64,19 @@ export default function meRoutes(services) {
     const memberships = db.prepare(
       "SELECT * FROM memberships WHERE client_id = ? AND status = 'active'"
     ).all(client.id);
+    const payments = db.prepare(
+      'SELECT * FROM payments WHERE client_id = ? ORDER BY created_at DESC, id DESC LIMIT 20'
+    ).all(client.id);
+    const hasLowCreditPass = passes.some(
+      (p) => p.credits_remaining <= 1 && (!p.expires_on || p.expires_on >= today)
+    );
     const windowHours = Number(getSetting(db, 'cancellation_window_hours', '12'));
     const calendarUrl = `${services.baseUrl(req)}/me/calendar.ics?token=${encodeURIComponent(token)}`;
     // NB: the local is named clientInfo because `client` is a reserved EJS
     // option name (client-mode compilation) when present in render data.
     res.render('public/me', {
-      title: 'My bookings', clientInfo: client, token, bookings, passes, memberships, windowHours, calendarUrl,
+      title: 'My bookings', clientInfo: client, token, bookings, passes, memberships,
+      payments, hasLowCreditPass, windowHours, calendarUrl,
     });
   });
 

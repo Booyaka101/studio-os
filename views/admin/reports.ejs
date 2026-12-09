@@ -31,4 +31,56 @@
     </tbody>
   </table>
 </section>
+<section>
+  <h4>Instructor teaching &amp; payouts <a href="/admin/reports.csv?report=payouts&amp;month=<%= encodeURIComponent(payouts.month) %>" role="button" class="slim outline">CSV</a></h4>
+  <form method="get" action="/admin/reports" class="inline-form">
+    <label class="slim-row">Month
+      <input type="month" name="month" value="<%= payouts.month %>" style="display:inline-block; width:auto;">
+      <button class="slim outline">Show</button>
+    </label>
+  </form>
+  <table>
+    <thead>
+      <tr>
+        <th>Instructor</th>
+        <th>Classes</th>
+        <th>Attended</th>
+        <th>Booked</th>
+        <th>No-shows</th>
+        <th>Base pay</th>
+        <th>Attendee bonus</th>
+        <th>Total payout</th>
+      </tr>
+    </thead>
+    <tbody>
+    <% for (const p of payouts.rows) { %>
+      <tr>
+        <td><%= p.instructor_name %></td>
+        <td><%= p.classes_taught %></td>
+        <td><%= p.attended_count %></td>
+        <td><%= p.booked_count %></td>
+        <td><%= p.no_show_count %></td>
+        <td><%= fmtMoney(p.base_pay_cents) %></td>
+        <td><%= fmtMoney(p.attendee_pay_cents) %></td>
+        <td><strong><%= fmtMoney(p.total_pay_cents) %></strong></td>
+      </tr>
+    <% } %>
+    <% if (!payouts.rows.length) { %><tr><td colspan="8">No scheduled classes taught in <%= payouts.month %>.</td></tr><% } %>
+    </tbody>
+    <% if (payouts.rows.length) { %>
+    <tfoot>
+      <tr>
+        <th>Total</th>
+        <th><%= payouts.totals.classes_taught %></th>
+        <th><%= payouts.totals.attended_count %></th>
+        <th><%= payouts.totals.booked_count %></th>
+        <th><%= payouts.totals.no_show_count %></th>
+        <th><%= fmtMoney(payouts.totals.base_pay_cents) %></th>
+        <th><%= fmtMoney(payouts.totals.attendee_pay_cents) %></th>
+        <th><strong><%= fmtMoney(payouts.totals.total_pay_cents) %></strong></th>
+      </tr>
+    </tfoot>
+    <% } %>
+  </table>
+</section>
 <%- include('../partials/foot') %>

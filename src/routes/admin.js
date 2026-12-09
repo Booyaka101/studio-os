@@ -11,8 +11,9 @@ import {
 import { importClients, importPasses } from '../services/importer.js';
 import { emails } from '../services/mailer.js';
 import { notifyPromoted, notifyCancelled } from '../services/notify.js';
-import { localDateStr, localTimeStr, zonedToUtc, addDays, weekdayOf } from '../lib/time.js';
+import { localDateStr, localTimeStr, zonedToUtc, addDays, weekdayOf, resolveNow } from '../lib/time.js';
 import { isEmail } from '../lib/email.js';
+import { instructorPayoutReport, atRiskClients, lowCreditPasses } from '../services/analytics.js';
 
 export default function adminRoutes(services) {
   const { db, mailer, stripe } = services;
@@ -26,7 +27,9 @@ export default function adminRoutes(services) {
   // ---------------------------------------------------------------- dashboard
   r.get('/', (req, res) => {
     const tz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
-    const today = localDateStr(tz);
+    const nowDate = resolveNow(services.now);
+    const nowIso = nowDate.toISOString();
+    const today = localDateStr(tz, nowDate);
     const [y, m, d] = today.split('-').map(Number);
     const dayStart = zonedToUtc(tz, y, m, d, 0, 0).toISOString();
     const dayEnd = zonedToUtc(tz, y, m, d, 23, 59).toISOString();
@@ -41,7 +44,7 @@ export default function adminRoutes(services) {
        WHERE ci.starts_at BETWEEN ? AND ? ORDER BY ci.starts_at`
     ).all(dayStart, dayEnd);
 
-    const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString();
+    const weekAgo = new Date(nowDate.getTime() - 7 * 86400000).toISOString();
     const weekRevenue = db.prepare(
       "SELECT COALESCE(SUM(amount_cents),0) total FROM payments WHERE status='paid' AND created_at >= ?"
     ).get(weekAgo).total;
@@ -55,8 +58,10 @@ export default function adminRoutes(services) {
        WHERE p.credits_remaining > 0 AND p.expires_on IS NOT NULL AND p.expires_on BETWEEN ? AND ?
        ORDER BY p.expires_on LIMIT 20`
     ).all(today, soon);
+    const atRisk = atRiskClients(db, { tz, nowIso });
+    const lowCredits = lowCreditPasses(db, { tz, nowIso, maxCredits: 1 });
     res.render('admin/dashboard', {
-      title: 'Dashboard', todayClasses, weekRevenue, expiringPasses, pendingPayments,
+      title: 'Dashboard', todayClasses, weekRevenue, expiringPasses, pendingPayments, atRisk, lowCredits,
     });
   });
 
@@ -134,9 +139,29 @@ export default function adminRoutes(services) {
     res.render('admin/instructors', { title: 'Instructors', instructors, accounts });
   });
 
+  function parseCents(raw) {
+    if (raw === undefined || raw === null || String(raw).trim() === '') return 0;
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num < 0) return null;
+    return Math.round(num * 100);
+  }
+
   r.post('/instructors', (req, res) => {
-    db.prepare('INSERT INTO instructors (name, bio) VALUES (?, ?)').run(req.body.name, req.body.bio || '');
-    audit(db, who(req), 'instructor_create', req.body.name);
+    const name = String(req.body.name || '').trim();
+    const payPerClassCents = parseCents(req.body.pay_per_class);
+    const payPerAttendeeCents = parseCents(req.body.pay_per_attendee);
+    if (!name) {
+      req.session.flash = 'Instructor name is required.';
+      return res.redirect('/admin/instructors');
+    }
+    if (payPerClassCents === null || payPerAttendeeCents === null) {
+      req.session.flash = 'Pay rates must be zero or positive numbers.';
+      return res.redirect('/admin/instructors');
+    }
+    db.prepare(
+      'INSERT INTO instructors (name, bio, pay_per_class_cents, pay_per_attendee_cents) VALUES (?, ?, ?, ?)'
+    ).run(name, req.body.bio || '', payPerClassCents, payPerAttendeeCents);
+    audit(db, who(req), 'instructor_create', name);
     res.redirect('/admin/instructors');
   });
 
@@ -216,8 +241,20 @@ export default function adminRoutes(services) {
     if (req.body.action === 'toggle') {
       db.prepare('UPDATE instructors SET active = 1 - active WHERE id = ?').run(req.params.id);
     } else {
-      db.prepare('UPDATE instructors SET name = ?, bio = ? WHERE id = ?')
-        .run(req.body.name, req.body.bio || '', req.params.id);
+      const name = String(req.body.name || '').trim();
+      const payPerClassCents = parseCents(req.body.pay_per_class);
+      const payPerAttendeeCents = parseCents(req.body.pay_per_attendee);
+      if (!name) {
+        req.session.flash = 'Instructor name is required.';
+        return res.redirect('/admin/instructors');
+      }
+      if (payPerClassCents === null || payPerAttendeeCents === null) {
+        req.session.flash = 'Pay rates must be zero or positive numbers.';
+        return res.redirect('/admin/instructors');
+      }
+      db.prepare(
+        'UPDATE instructors SET name = ?, bio = ?, pay_per_class_cents = ?, pay_per_attendee_cents = ? WHERE id = ?'
+      ).run(name, req.body.bio || '', payPerClassCents, payPerAttendeeCents, req.params.id);
     }
     audit(db, who(req), 'instructor_update', `instructor:${req.params.id}`);
     res.redirect('/admin/instructors');
@@ -705,19 +742,38 @@ export default function adminRoutes(services) {
   }
 
   r.get('/reports', (req, res) => {
+    const payouts = instructorPayoutReport(db, {
+      month: req.query.month,
+      nowIso: resolveNow(services.now).toISOString(),
+    });
     res.render('admin/reports', {
-      title: 'Reports', revenue: revenueByMonth(), attendance: attendanceByType(),
+      title: 'Reports', revenue: revenueByMonth(), attendance: attendanceByType(), payouts,
     });
   });
 
   r.get('/reports.csv', (req, res) => {
-    const report = req.query.report === 'attendance' ? 'attendance' : 'revenue';
-    const rows = report === 'attendance' ? attendanceByType() : revenueByMonth();
+    const report = req.query.report === 'attendance'
+      ? 'attendance'
+      : (req.query.report === 'payouts' ? 'payouts' : 'revenue');
+    let rows;
+    let filename = `${report}.csv`;
+    if (report === 'attendance') {
+      rows = attendanceByType();
+    } else if (report === 'payouts') {
+      const payout = instructorPayoutReport(db, {
+        month: req.query.month,
+        nowIso: resolveNow(services.now).toISOString(),
+      });
+      rows = payout.rows;
+      filename = `payouts-${payout.month}.csv`;
+    } else {
+      rows = revenueByMonth();
+    }
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     if (!rows.length) return res.type('text/csv').send('');
     const headers = Object.keys(rows[0]);
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const csv = [headers.join(','), ...rows.map((r2) => headers.map((h) => esc(r2[h])).join(','))].join('\r\n');
-    res.setHeader('Content-Disposition', `attachment; filename="${report}.csv"`);
     res.type('text/csv').send(csv);
   });
 

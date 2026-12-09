@@ -52,4 +52,31 @@
     <% } %>
   </section>
 </div>
+<section>
+  <h4>Retention watch</h4>
+  <div class="grid">
+    <article>
+      <h5>At-risk regulars</h5>
+      <p><small>2+ attended classes in the last 90 days, none in the last 21 days, and no upcoming booking.</small></p>
+      <% if (!atRisk.length) { %><p><small>None.</small></p><% } %>
+      <% for (const c of atRisk) { %>
+        <p class="slim-row">
+          <a href="/admin/clients/<%= c.id %>"><%= c.name %></a>
+          <small>· <%= c.attended_count %> classes · last attended <%= fmtDt(c.last_attended_at, { hour: undefined, minute: undefined }) %></small>
+        </p>
+      <% } %>
+    </article>
+    <article>
+      <h5>1 credit left</h5>
+      <p><small>Active packs with 1 credit remaining.</small></p>
+      <% if (!lowCredits.length) { %><p><small>None.</small></p><% } %>
+      <% for (const p of lowCredits) { %>
+        <p class="slim-row">
+          <a href="/admin/clients/<%= p.client_id %>"><%= p.client_name %></a>
+          · <%= p.name %>, 1 credit left<% if (p.expires_on) { %> <small>(exp <%= p.expires_on %>)</small><% } %>
+        </p>
+      <% } %>
+    </article>
+  </div>
+</section>
 <%- include('../partials/foot') %>
