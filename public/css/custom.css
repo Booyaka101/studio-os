@@ -308,6 +308,99 @@ label.spot-cell:has([type="radio"]) {
   vertical-align: middle;
 }
 
+.tag-badge {
+  font-size: 0.72rem;
+  padding: 0.1rem 0.45rem;
+  margin-left: 0.25rem;
+}
+
+.kiosk-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.kiosk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 1rem;
+}
+
+.kiosk-class-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1.25rem;
+  background: var(--studio-surface);
+  border: 1px solid var(--studio-border);
+  border-radius: 12px;
+  box-shadow: var(--studio-shadow);
+  text-decoration: none;
+  color: inherit;
+  min-height: 8rem;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.kiosk-class-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--studio-shadow-hover);
+  text-decoration: none;
+}
+.kiosk-class-title {
+  font-size: 1.2rem;
+}
+.kiosk-class-meta {
+  font-size: 0.9rem;
+  color: var(--pico-muted-color, #64748b);
+}
+
+.kiosk-roster {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.kiosk-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+  margin: 0;
+}
+.kiosk-row.is-checked-in {
+  border-left: 5px solid #16a34a;
+}
+.kiosk-attendee {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.kiosk-client-name {
+  font-size: 1.15rem;
+}
+.kiosk-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+.kiosk-checkin-btn {
+  min-width: 11.5rem;
+  min-height: 3.5rem;
+  font-size: 1rem;
+  font-weight: 600;
+  border-radius: 10px;
+  margin: 0;
+}
+.kiosk-checkin-btn.checked-in {
+  background-color: #16a34a;
+  border-color: #16a34a;
+  color: #fff;
+}
+
 @media (max-width: 640px) {
   .site-nav { flex-direction: column; align-items: flex-start; gap: 0.35rem; }
   .class-row .grid { grid-template-columns: 1fr; }

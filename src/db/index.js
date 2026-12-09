@@ -21,6 +21,7 @@ const MIGRATIONS = [
   { version: 12, file: '012-gift-cards.sql' },
   { version: 13, file: '013-sms-reminders.sql' },
   { version: 14, file: '014-fees-portal.sql' },
+  { version: 15, file: '015-growth-crm.sql' },
 ];
 
 const DEFAULT_SETTINGS = {
@@ -42,6 +43,7 @@ const DEFAULT_SETTINGS = {
   studio_address: '',
   studio_website: '',
   logo_url: '',
+  referral_reward_credits: '1',
 };
 
 /**

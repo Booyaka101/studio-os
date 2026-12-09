@@ -35,6 +35,9 @@
     <label>Pass expiry notice (days before, 0 to disable)
       <input type="number" name="pass_expiry_notice_days" min="0" value="<%= settings.pass_expiry_notice_days %>">
     </label>
+    <label>Referral reward credits (0 to disable)
+      <input type="number" name="referral_reward_credits" min="0" value="<%= settings.referral_reward_credits ?? '1' %>">
+    </label>
   </div>
   <label>Waiver text (Markdown)
     <textarea name="waiver_markdown" rows="8"><%= settings.waiver_markdown %></textarea>

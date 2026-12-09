@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireInstructor } from '../services/auth.js';
 import { getSetting, audit } from '../db/index.js';
 import { markAttendance, BookingError } from '../services/booking.js';
+import { parseTags } from '../services/growth.js';
 import { localDateStr, zonedToUtc } from '../lib/time.js';
 
 export default function instructorRoutes(services) {
@@ -49,11 +50,11 @@ export default function instructorRoutes(services) {
     ).get(req.params.id);
     if (!inst) return res.status(404).render('error', { title: 'Not found', message: 'Class not found.' });
     const roster = db.prepare(
-      `SELECT b.*, c.name AS client_name FROM bookings b JOIN clients c ON c.id = b.client_id
+      `SELECT b.*, c.name AS client_name, c.tags FROM bookings b JOIN clients c ON c.id = b.client_id
        WHERE b.class_instance_id = ? AND b.status IN ('booked','attended','no_show','cancelled')
        ORDER BY b.status = 'cancelled', b.created_at`
     ).all(inst.id);
-    res.render('instructor/roster', { title: `Roster — ${inst.class_name}`, inst, roster });
+    res.render('instructor/roster', { title: `Roster - ${inst.class_name}`, inst, roster, parseTags });
   });
 
   // ----------------------------------------------------------------- check-in

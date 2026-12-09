@@ -13,7 +13,11 @@
   <tbody>
   <% for (const b of roster) { %>
     <tr>
-      <td><a href="/admin/clients/<%= b.client_id %>"><%= b.client_name %></a><br><small><%= b.email %></small></td>
+      <td>
+        <a href="/admin/clients/<%= b.client_id %>"><%= b.client_name %></a>
+        <% for (const tag of parseTags(b.tags)) { %><span class="badge badge-muted tag-badge"><%= tag %></span><% } %>
+        <br><small><%= b.email %></small>
+      </td>
       <% if (hasSpots) { %><td><% if (b.spot_label) { %><mark class="spot-badge"><%= b.spot_label %></mark><% } else { %>-<% } %></td><% } %>
       <td><%= b.paid_with.replace(/_/g, ' ') %></td>
       <td><%= b.status %></td>
@@ -34,7 +38,9 @@
   <h5>Waitlist (<%= waitlist.length %>)</h5>
   <ol>
   <% for (const b of waitlist) { %>
-    <li><a href="/admin/clients/<%= b.client_id %>"><%= b.client_name %></a> <small><%= b.email %></small>
+    <li><a href="/admin/clients/<%= b.client_id %>"><%= b.client_name %></a>
+      <% for (const tag of parseTags(b.tags)) { %><span class="badge badge-muted tag-badge"><%= tag %></span><% } %>
+      <small><%= b.email %></small>
       <form method="post" action="/admin/bookings/<%= b.id %>/status" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <button name="status" value="cancelled" class="slim outline secondary">Remove</button>
       </form>

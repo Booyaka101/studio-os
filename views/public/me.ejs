@@ -127,6 +127,31 @@
   <% } %>
 </section>
 <article>
+  <h5>Refer a friend</h5>
+  <p>
+    <small>
+      <% if (referralRewardCredits > 0) { %>
+        Share your personal referral link. When a new friend completes their first booking or pass purchase, you get <strong><%= referralRewardCredits %></strong> bonus credit<%= referralRewardCredits === 1 ? '' : 's' %>.
+      <% } else { %>
+        Your personal referral link (referral rewards are currently paused).
+      <% } %>
+    </small>
+  </p>
+  <div class="grid">
+    <input type="text" readonly value="<%= referralUrl %>" id="referral-share-url" aria-label="Personal referral link" onclick="this.select()">
+    <div>
+      <button type="button" class="slim outline" onclick="(function(btn){var inp=document.getElementById('referral-share-url');if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(inp.value).then(function(){btn.textContent='Copied';});}else{inp.select();document.execCommand('copy');btn.textContent='Copied';}})(this)">Copy referral link</button>
+    </div>
+  </div>
+  <p class="slim-row">
+    <small>
+      Code: <strong><%= referralCode %></strong>
+      · Referrals rewarded: <strong><%= referralStats.rewarded_count %></strong>
+      (<%= referralStats.total_count %> total, <%= referralStats.credits_earned %> bonus credit<%= referralStats.credits_earned === 1 ? '' : 's' %> earned)
+    </small>
+  </p>
+</article>
+<article>
   <h5>Notification preferences</h5>
   <form method="post" action="/me/preferences"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <input type="hidden" name="token" value="<%= token %>">

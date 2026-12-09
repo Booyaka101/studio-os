@@ -6,6 +6,7 @@ import { pendingFees } from '../services/fees.js';
 import { getSetting, audit } from '../db/index.js';
 import { notifyPromoted, notifyCancelled } from '../services/notify.js';
 import { normalizePhone } from '../services/sms.js';
+import { ensureReferralCode } from '../services/growth.js';
 import { buildBookingIcs, buildCalendarFeedIcs, instanceFromBookingRow } from '../lib/ics.js';
 import { resolveNow, localDateStr } from '../lib/time.js';
 
@@ -76,11 +77,21 @@ export default function meRoutes(services) {
     );
     const windowHours = Number(getSetting(db, 'cancellation_window_hours', '12'));
     const calendarUrl = `${services.baseUrl(req)}/me/calendar.ics?token=${encodeURIComponent(token)}`;
+    const referralCode = ensureReferralCode(db, client.id);
+    const referralUrl = `${services.baseUrl(req)}/?ref=${encodeURIComponent(referralCode)}`;
+    const referralStats = db.prepare(
+      `SELECT COUNT(*) AS total_count,
+              COALESCE(SUM(CASE WHEN status = 'rewarded' THEN 1 ELSE 0 END), 0) AS rewarded_count,
+              COALESCE(SUM(CASE WHEN status = 'rewarded' THEN reward_credits ELSE 0 END), 0) AS credits_earned
+       FROM referrals WHERE referrer_client_id = ?`
+    ).get(client.id);
+    const referralRewardCredits = Math.max(0, Math.floor(Number(getSetting(db, 'referral_reward_credits', '1')) || 0));
     // NB: the local is named clientInfo because `client` is a reserved EJS
     // option name (client-mode compilation) when present in render data.
     res.render('public/me', {
       title: 'My bookings', clientInfo: client, token, bookings, passes, memberships,
       payments, pendingFees: fees, hasLowCreditPass, windowHours, calendarUrl,
+      referralCode, referralUrl, referralStats, referralRewardCredits,
     });
   });
 

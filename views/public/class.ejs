@@ -23,6 +23,9 @@
       <label>Your name <input name="name" value="<%= form.name || '' %>" placeholder="Jane Chan"></label>
       <label>Email <input type="email" name="email" required value="<%= form.email || '' %>" placeholder="you@example.com"></label>
     </div>
+    <label>Referral code (optional)
+      <input type="text" name="ref" value="<%= form.ref || refCode || '' %>" placeholder="REF-XXXXXX">
+    </label>
     <% if (spotMap && !full) { %>
       <fieldset class="spot-picker">
         <legend>Choose your spot <small>(optional - leave blank to auto-assign)</small></legend>

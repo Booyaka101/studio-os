@@ -19,6 +19,7 @@ import giftCardRoutes from './routes/giftcards.js';
 import embedRoutes from './routes/embed.js';
 import meRoutes from './routes/me.js';
 import adminRoutes from './routes/admin.js';
+import adminKioskRoutes from './routes/admin_kiosk.js';
 import adminSpotsRoutes from './routes/admin_spots.js';
 import adminPromoRoutes from './routes/admin_promos.js';
 import adminLocationsRoutes from './routes/admin_locations.js';
@@ -137,6 +138,11 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
     res.locals.stripeWebhookSet = services.stripe.webhookConfigured;
     res.locals.smtpConfigured = services.mailer.smtpConfigured;
     res.locals.smsConfigured = services.sms.twilioConfigured;
+    const rawRef = typeof req.query.ref === 'string' ? req.query.ref.trim().toUpperCase() : '';
+    if (rawRef && /^[A-Z0-9-]{4,24}$/.test(rawRef)) {
+      req.session.refCode = rawRef;
+    }
+    res.locals.refCode = (req.session && req.session.refCode) || '';
     res.locals.flash = req.session ? req.session.flash : null;
     if (req.session) delete req.session.flash;
     next();
@@ -209,6 +215,7 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
 
   app.use('/setup', setupRoutes(services));
   app.use('/', authRoutes(services));
+  app.use('/admin/kiosk', adminKioskRoutes(services));
   app.use('/admin/spots', adminSpotsRoutes(services));
   app.use('/admin/promos', adminPromoRoutes(services));
   app.use('/admin/locations', adminLocationsRoutes(services));
@@ -233,6 +240,7 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
       settings: {}, user: null, flash: null,
       brandColor: '#4f7cac', logoUrl: '', studioWebsite: '',
       smsConfigured: services.sms.twilioConfigured,
+      refCode: '',
       ...res.locals,
     };
     const status = err.status >= 400 && err.status < 500 ? err.status : 500;
