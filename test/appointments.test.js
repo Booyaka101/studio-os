@@ -469,8 +469,13 @@ test('public appointment routes: list, slot filter, waiver, booking, ICS downloa
   assert.match(eml, /Private session booked: Private Reformer Assessment/);
   assert.match(eml, /text\/calendar; method=REQUEST/);
 
-  // Direct .ics endpoint
-  const icsRes = await request(app).get(`/appointments/booking/${appt.id}.ics`);
+  // Direct .ics endpoint requires magic token
+  const icsNoToken = await request(app).get(`/appointments/booking/${appt.id}.ics`);
+  assert.equal(icsNoToken.status, 403);
+
+  const icsLinkMatch = ok.text.match(/href="(\/appointments\/booking\/\d+\.ics\?token=[^"]+)"/);
+  assert.ok(icsLinkMatch, 'expected tokenized .ics link when SMTP is off');
+  const icsRes = await request(app).get(icsLinkMatch[1]);
   assert.equal(icsRes.status, 200);
   assert.match(icsRes.headers['content-type'], /text\/calendar/);
   assert.match(icsRes.text, /SUMMARY:Private Reformer Assessment/);

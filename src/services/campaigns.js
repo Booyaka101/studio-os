@@ -1,11 +1,10 @@
-import { marked } from 'marked';
 import { getSetting, audit } from '../db/index.js';
 import { makeMagicToken } from './auth.js';
 import { atRiskClients } from './analytics.js';
 import { parseTags } from './growth.js';
 import { normalizePhone } from './sms.js';
 import { isEmail } from '../lib/email.js';
-import { escapeHtml, withBrandedHtml } from '../lib/branding.js';
+import { escapeHtml, renderSafeMarkdown, withBrandedHtml } from '../lib/branding.js';
 import { localDateStr, resolveNow } from '../lib/time.js';
 
 export const CAMPAIGN_SEGMENTS = [
@@ -40,9 +39,9 @@ function firstNameOf(name) {
  */
 export function personalizeTemplate(template, { firstName = 'there', studioName = 'Studio OS', promoCode = '' } = {}) {
   return String(template ?? '')
-    .replace(/\{\{\s*first_name\s*\}\}/gi, String(firstName || 'there'))
-    .replace(/\{\{\s*studio_name\s*\}\}/gi, String(studioName || 'Studio OS'))
-    .replace(/\{\{\s*promo_code\s*\}\}/gi, String(promoCode || ''));
+    .replace(/\{\{\s*first_name\s*\}\}/gi, () => String(firstName || 'there'))
+    .replace(/\{\{\s*studio_name\s*\}\}/gi, () => String(studioName || 'Studio OS'))
+    .replace(/\{\{\s*promo_code\s*\}\}/gi, () => String(promoCode || ''));
 }
 
 function stripMarkdownLinks(input) {
@@ -98,12 +97,12 @@ function renderBrandedMarkdownEmail(db, {
   const plainBody = personalizeTemplate(plainTextFromMarkdown(bodyMarkdown), { firstName, studioName, promoCode });
   const text = `${plainBody}${magicUrl ? `\n\n${ctaLabel}: ${magicUrl}` : ''}\n\n${studioName}`;
 
-  const safeMd = personalizeTemplate(bodyMarkdown, {
+  const renderedMdHtml = renderSafeMarkdown(bodyMarkdown);
+  const bodyHtml = personalizeTemplate(renderedMdHtml, {
     firstName: escapeHtml(firstName),
     studioName: escapeHtml(studioName),
     promoCode: escapeHtml(promoCode),
   });
-  const bodyHtml = marked.parse(safeMd);
 
   const branded = withBrandedHtml(
     db,
@@ -112,7 +111,7 @@ function renderBrandedMarkdownEmail(db, {
   );
   const html = branded.html.replace(
     new RegExp(`<p[^>]*>${BODY_MARKER}</p>`),
-    bodyHtml,
+    () => bodyHtml,
   );
 
   return { subject: personalizedSubject, text, html };

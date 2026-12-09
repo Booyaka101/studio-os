@@ -64,6 +64,15 @@ function parseWorkshopInput(db, body, tz) {
     }
   }
 
+  let locationId = null;
+  if (body.location_id !== undefined && body.location_id !== null && String(body.location_id).trim() !== '') {
+    const locId = Number(body.location_id);
+    if (!Number.isInteger(locId) || locId <= 0 || !db.prepare('SELECT id FROM locations WHERE id = ?').get(locId)) {
+      return { error: 'Selected location was not found.' };
+    }
+    locationId = locId;
+  }
+
   const stripePriceId = String(body.stripe_price_id || '').trim() || null;
   const description = String(body.description || '').trim();
   const sessionsNotes = String(body.sessions_notes || '').trim();
@@ -73,6 +82,7 @@ function parseWorkshopInput(db, body, tz) {
       title,
       description,
       instructorId,
+      locationId,
       startsAt,
       endsAt,
       sessionsNotes,
@@ -173,10 +183,10 @@ export default function adminWorkshopsRoutes(services) {
     }
     const w = parsed.value;
     const info = db.prepare(
-      `INSERT INTO workshops (title, description, instructor_id, starts_at, ends_at, sessions_notes, capacity, price_cents, stripe_price_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO workshops (title, description, instructor_id, location_id, starts_at, ends_at, sessions_notes, capacity, price_cents, stripe_price_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
-      w.title, w.description, w.instructorId, w.startsAt, w.endsAt,
+      w.title, w.description, w.instructorId, w.locationId, w.startsAt, w.endsAt,
       w.sessionsNotes, w.capacity, w.priceCents, w.stripePriceId,
     );
     audit(db, who(req), 'workshop_create', `workshop:${info.lastInsertRowid} ${w.title}`);
@@ -245,13 +255,14 @@ export default function adminWorkshopsRoutes(services) {
       return res.redirect('/admin/workshops');
     }
     const w = parsed.value;
+    const locationId = req.body.location_id === undefined ? existing.location_id : w.locationId;
     db.prepare(
       `UPDATE workshops
-       SET title = ?, description = ?, instructor_id = ?, starts_at = ?, ends_at = ?,
+       SET title = ?, description = ?, instructor_id = ?, location_id = ?, starts_at = ?, ends_at = ?,
            sessions_notes = ?, capacity = ?, price_cents = ?, stripe_price_id = ?
        WHERE id = ?`
     ).run(
-      w.title, w.description, w.instructorId, w.startsAt, w.endsAt,
+      w.title, w.description, w.instructorId, locationId, w.startsAt, w.endsAt,
       w.sessionsNotes, w.capacity, w.priceCents, w.stripePriceId, id,
     );
     audit(db, who(req), 'workshop_update', `workshop:${id}`);

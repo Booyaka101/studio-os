@@ -196,9 +196,20 @@ function loadInstructorBusyIntervals(db, { instructorIds, fromIso, toIso }) {
   if (!instructorIds.length) return new Map();
   const placeholders = instructorIds.map(() => '?').join(',');
   const busyByInstructor = new Map(instructorIds.map((id) => [id, []]));
+  const seenClasses = new Set();
+
+  const recordClass = (instructorId, classId, startsAt, durationMin) => {
+    const key = `${instructorId}:${classId}`;
+    if (seenClasses.has(key)) return;
+    seenClasses.add(key);
+    const startMs = Date.parse(startsAt);
+    if (!Number.isFinite(startMs)) return;
+    const endMs = startMs + Math.max(1, Number(durationMin) || 60) * 60000;
+    busyByInstructor.get(instructorId).push({ startMs, endMs, bufferMin: 0 });
+  };
 
   const classes = db.prepare(
-    `SELECT instructor_id, starts_at, duration_min
+    `SELECT id, instructor_id, starts_at, duration_min
      FROM class_instances
      WHERE instructor_id IN (${placeholders})
        AND status != 'cancelled'
@@ -206,10 +217,23 @@ function loadInstructorBusyIntervals(db, { instructorIds, fromIso, toIso }) {
   ).all(...instructorIds, fromIso, toIso);
 
   for (const ci of classes) {
-    const startMs = Date.parse(ci.starts_at);
-    if (!Number.isFinite(startMs)) continue;
-    const endMs = startMs + Math.max(1, Number(ci.duration_min) || 60) * 60000;
-    busyByInstructor.get(ci.instructor_id).push({ startMs, endMs, bufferMin: 0 });
+    recordClass(ci.instructor_id, ci.id, ci.starts_at, ci.duration_min);
+  }
+
+  const assignedClasses = db.prepare(
+    `SELECT ci.id, i.id AS instructor_id, ci.starts_at, ci.duration_min
+     FROM instructors i
+     JOIN users u ON u.role = 'instructor'
+       AND LOWER(TRIM(COALESCE(NULLIF(TRIM(u.name), ''), u.email))) = LOWER(TRIM(i.name))
+     JOIN instructor_class_assignments ica ON ica.instructor_id = u.id
+     JOIN class_instances ci ON ci.id = ica.class_id
+     WHERE i.id IN (${placeholders})
+       AND ci.status != 'cancelled'
+       AND ci.starts_at >= ? AND ci.starts_at <= ?`
+  ).all(...instructorIds, fromIso, toIso);
+
+  for (const ci of assignedClasses) {
+    recordClass(ci.instructor_id, ci.id, ci.starts_at, ci.duration_min);
   }
 
   const appts = db.prepare(
@@ -274,7 +298,7 @@ export function getAvailableSlots(db, {
     params.push(Number(instructorId));
   }
   if (locationId) {
-    clauses.push('ia.location_id = ?');
+    clauses.push('(ia.location_id = ? OR ia.location_id IS NULL)');
     params.push(Number(locationId));
   }
 
@@ -325,10 +349,20 @@ export function getAvailableSlots(db, {
         const hh = Math.floor(min / 60);
         const mm = min % 60;
         const startUtc = zonedToUtc(tz, y, m, d, hh, mm);
+        const zonedStart = utcToZoned(tz, startUtc);
+        if (zonedStart.y !== y || zonedStart.m !== m || zonedStart.d !== d
+            || zonedStart.hh !== hh || zonedStart.mm !== mm) {
+          continue;
+        }
         const slotStartMs = startUtc.getTime();
         if (slotStartMs <= nowMs) continue;
 
         const slotEndMs = slotStartMs + type.duration_min * 60000;
+        const zonedEnd = utcToZoned(tz, new Date(slotEndMs));
+        const endMin = zonedEnd.hh * 60 + zonedEnd.mm;
+        if (zonedEnd.y !== y || zonedEnd.m !== m || zonedEnd.d !== d || endMin > w.endMin) {
+          continue;
+        }
         if (hasBusyCollision(busy, slotStartMs, slotEndMs, typeBufferMin)) continue;
 
         const startsAt = normalizeIso(startUtc);
@@ -423,8 +457,12 @@ export function bookAppointment(db, {
     // Verify slot fits within an active availability window in studio timezone.
     const tz = getSetting(db, 'timezone', 'Asia/Hong_Kong') || 'Asia/Hong_Kong';
     const zonedStart = utcToZoned(tz, startIso);
+    const zonedEnd = utcToZoned(tz, endIso);
     const startMin = zonedStart.hh * 60 + zonedStart.mm;
-    const endMin = startMin + type.duration_min;
+    const endMin = zonedEnd.hh * 60 + zonedEnd.mm;
+    const sameLocalDay = zonedEnd.y === zonedStart.y
+      && zonedEnd.m === zonedStart.m
+      && zonedEnd.d === zonedStart.d;
 
     const dayWindows = db.prepare(
       `SELECT * FROM instructor_availability
@@ -435,6 +473,7 @@ export function bookAppointment(db, {
       const ws = parseTimeMinutes(w.start_time);
       const we = parseTimeMinutes(w.end_time);
       if (ws === null || we === null) return false;
+      if (!sameLocalDay) return false;
       if (startMin < ws || endMin > we) return false;
       if (requestedLocId !== null && w.location_id !== null && Number(w.location_id) !== requestedLocId) {
         return false;
@@ -562,6 +601,23 @@ export function markAppointmentStatus(db, id, { status, paymentStatus, nowIso } 
     }
 
     if (status && status !== appt.status) {
+      if (appt.status === 'cancelled' && status !== 'cancelled') {
+        const startMs = Date.parse(appt.starts_at);
+        const endMs = Date.parse(appt.ends_at);
+        if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
+          const type = getAppointmentType(db, appt.appointment_type_id);
+          const typeBufferMin = Math.max(0, Number(type?.buffer_min) || 0);
+          const busyMap = loadInstructorBusyIntervals(db, {
+            instructorIds: [appt.instructor_id],
+            fromIso: normalizeIso(startMs - 86400000),
+            toIso: normalizeIso(endMs + 86400000),
+          });
+          const busy = busyMap.get(appt.instructor_id) || [];
+          if (hasBusyCollision(busy, startMs, endMs, typeBufferMin)) {
+            throw new AppointmentError('conflict', 'That time slot conflicts with another class or appointment.');
+          }
+        }
+      }
       db.prepare(
         `UPDATE appointments
          SET status = ?,
