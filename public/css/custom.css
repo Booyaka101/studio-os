@@ -33,6 +33,13 @@
   font-size: 0.9rem; margin-bottom: 0.6rem;
 }
 .filters select { margin-bottom: 0.3rem; }
+.badge-intro {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  vertical-align: middle;
+}
 
 @media (max-width: 640px) {
   .class-row .grid { grid-template-columns: 1fr; }

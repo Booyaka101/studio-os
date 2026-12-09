@@ -17,6 +17,22 @@
       <label>Your name <input name="name" value="<%= form.name || '' %>" placeholder="Jane Chan"></label>
       <label>Email <input type="email" name="email" required value="<%= form.email || '' %>" placeholder="you@example.com"></label>
     </div>
+    <% if (stripeConfigured && inst.drop_in_price_cents > 0 && !full) { %>
+      <fieldset>
+        <legend>Drop-in payment (if you don't have a pass or membership)</legend>
+        <label>
+          <input type="radio" name="pay_mode" value="online" <%= form.pay_mode === 'online' ? 'checked' : '' %>>
+          Pay online now (Stripe) - <%= fmtMoney(inst.drop_in_price_cents) %>
+        </label>
+        <label>
+          <input type="radio" name="pay_mode" value="manual" <%= form.pay_mode !== 'online' ? 'checked' : '' %>>
+          Pay at studio (cash / FPS) - <%= fmtMoney(inst.drop_in_price_cents) %>
+        </label>
+        <label>Promo code (optional, for drop-in)
+          <input type="text" name="promo_code" value="<%= form.promo_code || '' %>" placeholder="PROMO10">
+        </label>
+      </fieldset>
+    <% } %>
     <details>
       <summary>Liability waiver (required for first booking)</summary>
       <div class="waiver-box"><%- waiverHtml %></div>
@@ -24,6 +40,6 @@
     </details>
     <button type="submit"><%= full ? 'Join waitlist' : 'Book this class' %></button>
   </form>
-  <p><small>Already booked with us before? Just use the same email — membership or class-pack credits are applied automatically.</small></p>
+  <p><small>Already booked with us before? Just use the same email - membership or class-pack credits are applied automatically.</small></p>
 </article>
 <%- include('../partials/foot') %>

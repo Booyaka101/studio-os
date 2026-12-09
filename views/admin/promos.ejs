@@ -1,0 +1,81 @@
+<%- include('../partials/head') %>
+<h3>Promo codes</h3>
+<details open>
+  <summary role="button" class="outline">Add promo code</summary>
+  <form method="post" action="/admin/promos"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="grid">
+      <label>Code <input name="code" required placeholder="WELCOME20" style="text-transform: uppercase"></label>
+      <label>Type
+        <select name="discount_type">
+          <option value="percent">Percent (%)</option>
+          <option value="fixed">Fixed amount (<%= currency %>)</option>
+        </select>
+      </label>
+      <label>Value (% or <%= currency %>) <input type="number" name="discount_value" step="0.01" min="0.01" required placeholder="20"></label>
+    </div>
+    <div class="grid">
+      <label>Applies to
+        <select name="applies_to">
+          <option value="all">All purchases</option>
+          <option value="pack">Class packs</option>
+          <option value="membership">Memberships</option>
+          <option value="drop_in">Drop-ins</option>
+        </select>
+      </label>
+      <label>Max uses <input type="number" name="max_uses" min="1" placeholder="unlimited"></label>
+      <label>Expires on <input type="date" name="expires_on"></label>
+    </div>
+    <button type="submit">Create promo code</button>
+  </form>
+</details>
+
+<% if (!promos.length) { %>
+  <p>No promo codes yet.</p>
+<% } else { %>
+  <% for (const p of promos) { %>
+    <details>
+      <summary>
+        <strong><%= p.code %></strong>
+        · <%= p.discount_type === 'percent' ? `${p.discount_value}% off` : `${fmtMoney(p.discount_value)} off` %>
+        · scope: <%= p.applies_to %>
+        · uses: <%= p.uses_count %><%= p.max_uses !== null ? ` / ${p.max_uses}` : '' %>
+        <% if (p.expires_on) { %> · expires <%= p.expires_on %><% } %>
+        <%= p.active ? '' : ' · INACTIVE' %>
+      </summary>
+      <form method="post" action="/admin/promos/<%= p.id %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <div class="grid">
+          <label>Code <input name="code" value="<%= p.code %>" required></label>
+          <label>Type
+            <select name="discount_type">
+              <option value="percent" <%= p.discount_type === 'percent' ? 'selected' : '' %>>Percent (%)</option>
+              <option value="fixed" <%= p.discount_type === 'fixed' ? 'selected' : '' %>>Fixed amount (<%= currency %>)</option>
+            </select>
+          </label>
+          <label>Value (% or <%= currency %>)
+            <input type="number" name="discount_value" step="0.01" min="0.01" required
+              value="<%= p.discount_type === 'percent' ? p.discount_value : (p.discount_value / 100).toFixed(2) %>">
+          </label>
+        </div>
+        <div class="grid">
+          <label>Applies to
+            <select name="applies_to">
+              <option value="all" <%= p.applies_to === 'all' ? 'selected' : '' %>>All purchases</option>
+              <option value="pack" <%= p.applies_to === 'pack' ? 'selected' : '' %>>Class packs</option>
+              <option value="membership" <%= p.applies_to === 'membership' ? 'selected' : '' %>>Memberships</option>
+              <option value="drop_in" <%= p.applies_to === 'drop_in' ? 'selected' : '' %>>Drop-ins</option>
+            </select>
+          </label>
+          <label>Max uses <input type="number" name="max_uses" min="1" value="<%= p.max_uses !== null ? p.max_uses : '' %>" placeholder="unlimited"></label>
+          <label>Expires on <input type="date" name="expires_on" value="<%= p.expires_on || '' %>"></label>
+        </div>
+        <p><small>Redeemed: <strong><%= p.uses_count %></strong><%= p.max_uses !== null ? ` of ${p.max_uses}` : '' %></small></p>
+        <div class="grid">
+          <button type="submit">Save</button>
+          <button type="submit" name="action" value="toggle" class="outline secondary"><%= p.active ? 'Deactivate' : 'Reactivate' %></button>
+          <button type="submit" name="action" value="delete" class="outline contrast">Delete</button>
+        </div>
+      </form>
+    </details>
+  <% } %>
+<% } %>
+<%- include('../partials/foot') %>

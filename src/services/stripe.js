@@ -1,9 +1,9 @@
 // All Stripe interaction lives here. The service is constructed with an
 // injectable client so tests never touch the network. When env keys are absent
 // the service reports unconfigured and every purchase flow falls back to manual.
-import { audit } from '../db/index.js';
+import { audit, getSetting } from '../db/index.js';
 import { addDays, localDateStr } from '../lib/time.js';
-import { getSetting } from '../db/index.js';
+import { redeemPromo } from './commerce.js';
 
 export async function createStripeClient(secretKey) {
   const Stripe = (await import('stripe')).default;
@@ -38,36 +38,88 @@ export function createStripeService({ env = process.env, client } = {}) {
     publishableKey,
 
     /** One-time Checkout for a class pack. Returns the session (url etc). */
-    async createPackCheckout({ product, clientEmail, baseUrl, currency }) {
+    async createPackCheckout({
+      product, clientEmail, baseUrl, currency,
+      finalAmountCents, promoCode, promoCodeId, discountCents = 0,
+    }) {
       const s = await getClient();
+      const hasDiscount = Number.isFinite(finalAmountCents)
+        && (finalAmountCents < product.price_cents || Boolean(promoCodeId));
+      const unitAmount = hasDiscount ? finalAmountCents : product.price_cents;
+      const itemName = (hasDiscount && promoCode)
+        ? `${product.name} (Promo: ${promoCode})`
+        : product.name;
       return s.checkout.sessions.create({
         mode: 'payment',
         customer_email: clientEmail,
-        line_items: product.stripe_price_id
+        line_items: (!hasDiscount && product.stripe_price_id)
           ? [{ price: product.stripe_price_id, quantity: 1 }]
           : [{
               price_data: {
                 currency: currency.toLowerCase(),
-                unit_amount: product.price_cents,
-                product_data: { name: product.name },
+                unit_amount: unitAmount,
+                product_data: { name: itemName },
               },
               quantity: 1,
             }],
-        metadata: { kind: 'pack', pack_product_id: String(product.id), client_email: clientEmail },
+        metadata: {
+          kind: 'pack',
+          pack_product_id: String(product.id),
+          client_email: clientEmail,
+          promo_code_id: promoCodeId ? String(promoCodeId) : '',
+          discount_cents: String(discountCents || 0),
+        },
         success_url: `${baseUrl}/buy/thanks?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${baseUrl}/buy`,
       });
     },
 
+    /** One-time Checkout for a drop-in class booking. Returns the session (url etc). */
+    async createDropInCheckout({
+      inst, paymentId, clientEmail, amountCents, promo, discountCents = 0, baseUrl, currency,
+    }) {
+      const s = await getClient();
+      const itemName = promo
+        ? `${inst.class_name} Drop-in (Promo: ${promo.code})`
+        : `${inst.class_name} Drop-in`;
+      return s.checkout.sessions.create({
+        mode: 'payment',
+        customer_email: clientEmail,
+        line_items: [{
+          price_data: {
+            currency: currency.toLowerCase(),
+            unit_amount: amountCents,
+            product_data: { name: itemName },
+          },
+          quantity: 1,
+        }],
+        metadata: {
+          kind: 'drop_in',
+          payment_id: String(paymentId),
+          client_email: clientEmail,
+          promo_code_id: promo ? String(promo.id) : '',
+          discount_cents: String(discountCents || 0),
+        },
+        success_url: `${baseUrl}/buy/thanks?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${baseUrl}/class/${inst.id}`,
+      });
+    },
+
     /** Subscription Checkout for a membership plan (needs stripe_price_id). */
-    async createMembershipCheckout({ plan, clientEmail, baseUrl }) {
+    async createMembershipCheckout({ plan, clientEmail, baseUrl, promoCodeId, discountCents = 0 }) {
       const s = await getClient();
       if (!plan.stripe_price_id) throw new Error('Plan has no Stripe Price ID');
       return s.checkout.sessions.create({
         mode: 'subscription',
         customer_email: clientEmail,
         line_items: [{ price: plan.stripe_price_id, quantity: 1 }],
-        metadata: { kind: 'membership', plan_id: String(plan.id), client_email: clientEmail },
+        metadata: {
+          kind: 'membership',
+          plan_id: String(plan.id),
+          client_email: clientEmail,
+          promo_code_id: promoCodeId ? String(promoCodeId) : '',
+          discount_cents: String(discountCents || 0),
+        },
         success_url: `${baseUrl}/buy/thanks?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${baseUrl}/buy`,
       });
@@ -133,6 +185,8 @@ export function fulfillCheckoutSession(db, session) {
 
     const currency = (session.currency || getSetting(db, 'currency', 'HKD')).toUpperCase();
     const amount = session.amount_total ?? 0;
+    const promoId = Number(meta.promo_code_id) || null;
+    const discountCents = Math.max(0, Number(meta.discount_cents) || 0);
 
     if (meta.kind === 'pack') {
       const product = db.prepare('SELECT * FROM pack_products WHERE id = ?').get(Number(meta.pack_product_id));
@@ -145,9 +199,10 @@ export function fulfillCheckoutSession(db, session) {
          VALUES (?, ?, ?, ?, ?, ?, 'purchase')`
       ).run(client.id, product.name, product.credits, product.credits, expiresOn, amount);
       db.prepare(
-        `INSERT INTO payments (client_id, amount_cents, currency, method, reference, what, status, stripe_session_id)
-         VALUES (?, ?, ?, 'stripe', ?, 'pack', 'paid', ?)`
-      ).run(client.id, amount, currency, product.name, session.id);
+        `INSERT INTO payments (client_id, amount_cents, currency, method, reference, what, status, stripe_session_id, promo_code_id, discount_cents)
+         VALUES (?, ?, ?, 'stripe', ?, 'pack', 'paid', ?, ?, ?)`
+      ).run(client.id, amount, currency, product.name, session.id, promoId, discountCents);
+      if (promoId) redeemPromo(db, promoId);
       audit(db, 'stripe-webhook', 'pack_fulfilled', `client:${client.id} product:${product.id}`);
       return { fulfilled: true, kind: 'pack', clientId: client.id };
     }
@@ -164,9 +219,10 @@ export function fulfillCheckoutSession(db, session) {
       ).run(client.id, plan.id, plan.name, today, session.subscription || null,
         plan.unlimited, plan.credits_per_month, today);
       db.prepare(
-        `INSERT INTO payments (client_id, amount_cents, currency, method, reference, what, status, stripe_session_id)
-         VALUES (?, ?, ?, 'stripe', ?, 'membership', 'paid', ?)`
-      ).run(client.id, amount, currency, plan.name, session.id);
+        `INSERT INTO payments (client_id, amount_cents, currency, method, reference, what, status, stripe_session_id, promo_code_id, discount_cents)
+         VALUES (?, ?, ?, 'stripe', ?, 'membership', 'paid', ?, ?, ?)`
+      ).run(client.id, amount, currency, plan.name, session.id, promoId, discountCents);
+      if (promoId) redeemPromo(db, promoId);
       audit(db, 'stripe-webhook', 'membership_fulfilled', `client:${client.id} plan:${plan.id}`);
       return { fulfilled: true, kind: 'membership', clientId: client.id };
     }
@@ -177,9 +233,26 @@ export function fulfillCheckoutSession(db, session) {
         "SELECT * FROM payments WHERE id = ? AND status = 'pending'"
       ).get(Number(meta.payment_id));
       if (payment) {
+        const effectivePromoId = promoId || payment.promo_code_id || null;
         db.prepare(
-          "UPDATE payments SET status = 'paid', method = 'stripe', stripe_session_id = ? WHERE id = ?"
-        ).run(session.id, payment.id);
+          `UPDATE payments
+           SET status = 'paid', method = 'stripe', stripe_session_id = ?,
+               amount_cents = COALESCE(?, amount_cents),
+               promo_code_id = COALESCE(?, promo_code_id),
+               discount_cents = CASE WHEN ? > 0 THEN ? ELSE discount_cents END
+           WHERE id = ?`
+        ).run(
+          session.id,
+          session.amount_total ?? null,
+          promoId,
+          discountCents,
+          discountCents,
+          payment.id,
+        );
+        if (payment.booking_id) {
+          db.prepare("UPDATE bookings SET paid_with = 'drop_in_online' WHERE id = ?").run(payment.booking_id);
+        }
+        if (effectivePromoId) redeemPromo(db, effectivePromoId);
         audit(db, 'stripe-webhook', 'drop_in_paid', `payment:${payment.id}`);
         return { fulfilled: true, kind: 'drop_in', clientId: payment.client_id };
       }

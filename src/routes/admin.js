@@ -11,6 +11,7 @@ import {
 import { importClients, importPasses } from '../services/importer.js';
 import { emails } from '../services/mailer.js';
 import { notifyPromoted, notifyCancelled } from '../services/notify.js';
+import { redeemPromo } from '../services/commerce.js';
 import { localDateStr, localTimeStr, zonedToUtc, addDays, weekdayOf } from '../lib/time.js';
 import { isEmail } from '../lib/email.js';
 
@@ -612,8 +613,13 @@ export default function adminRoutes(services) {
   });
 
   r.post('/payments/:id/paid', (req, res) => {
-    db.prepare("UPDATE payments SET status = 'paid', method = ? WHERE id = ? AND status = 'pending'")
-      .run(req.body.method || 'cash', req.params.id);
+    db.transaction(() => {
+      const payment = db.prepare("SELECT * FROM payments WHERE id = ? AND status = 'pending'").get(req.params.id);
+      if (!payment) return;
+      db.prepare("UPDATE payments SET status = 'paid', method = ? WHERE id = ? AND status = 'pending'")
+        .run(req.body.method || 'cash', req.params.id);
+      if (payment.promo_code_id) redeemPromo(db, payment.promo_code_id);
+    })();
     audit(db, who(req), 'payment_mark_paid', `payment:${req.params.id}`);
     res.redirect(req.get('referer') || '/admin');
   });
@@ -628,9 +634,9 @@ export default function adminRoutes(services) {
   r.post('/products/pack', (req, res) => {
     const b = req.body;
     db.prepare(
-      'INSERT INTO pack_products (name, credits, price_cents, validity_days, stripe_price_id) VALUES (?, ?, ?, ?, ?)'
+      'INSERT INTO pack_products (name, credits, price_cents, validity_days, stripe_price_id, intro_only) VALUES (?, ?, ?, ?, ?, ?)'
     ).run(b.name, Number(b.credits) || 10, Math.round(Number(b.price || 0) * 100),
-      Number(b.validity_days) || null, b.stripe_price_id || null);
+      Number(b.validity_days) || null, b.stripe_price_id || null, b.intro_only === '1' ? 1 : 0);
     audit(db, who(req), 'pack_product_create', b.name);
     res.redirect('/admin/products');
   });
@@ -641,9 +647,9 @@ export default function adminRoutes(services) {
       db.prepare('UPDATE pack_products SET active = 1 - active WHERE id = ?').run(req.params.id);
     } else {
       db.prepare(
-        'UPDATE pack_products SET name=?, credits=?, price_cents=?, validity_days=?, stripe_price_id=? WHERE id=?'
+        'UPDATE pack_products SET name=?, credits=?, price_cents=?, validity_days=?, stripe_price_id=?, intro_only=? WHERE id=?'
       ).run(b.name, Number(b.credits) || 10, Math.round(Number(b.price || 0) * 100),
-        Number(b.validity_days) || null, b.stripe_price_id || null, req.params.id);
+        Number(b.validity_days) || null, b.stripe_price_id || null, b.intro_only === '1' ? 1 : 0, req.params.id);
     }
     res.redirect('/admin/products');
   });
@@ -651,9 +657,10 @@ export default function adminRoutes(services) {
   r.post('/products/plan', (req, res) => {
     const b = req.body;
     db.prepare(
-      'INSERT INTO membership_plans (name, price_cents, unlimited, credits_per_month, stripe_price_id) VALUES (?, ?, ?, ?, ?)'
+      'INSERT INTO membership_plans (name, price_cents, unlimited, credits_per_month, stripe_price_id, intro_only) VALUES (?, ?, ?, ?, ?, ?)'
     ).run(b.name, Math.round(Number(b.price || 0) * 100), b.unlimited === '1' ? 1 : 0,
-      b.unlimited === '1' ? null : Number(b.credits_per_month) || 8, b.stripe_price_id || null);
+      b.unlimited === '1' ? null : Number(b.credits_per_month) || 8, b.stripe_price_id || null,
+      b.intro_only === '1' ? 1 : 0);
     audit(db, who(req), 'plan_create', b.name);
     res.redirect('/admin/products');
   });
@@ -664,9 +671,10 @@ export default function adminRoutes(services) {
       db.prepare('UPDATE membership_plans SET active = 1 - active WHERE id = ?').run(req.params.id);
     } else {
       db.prepare(
-        'UPDATE membership_plans SET name=?, price_cents=?, unlimited=?, credits_per_month=?, stripe_price_id=? WHERE id=?'
+        'UPDATE membership_plans SET name=?, price_cents=?, unlimited=?, credits_per_month=?, stripe_price_id=?, intro_only=? WHERE id=?'
       ).run(b.name, Math.round(Number(b.price || 0) * 100), b.unlimited === '1' ? 1 : 0,
-        b.unlimited === '1' ? null : Number(b.credits_per_month) || 8, b.stripe_price_id || null, req.params.id);
+        b.unlimited === '1' ? null : Number(b.credits_per_month) || 8, b.stripe_price_id || null,
+        b.intro_only === '1' ? 1 : 0, req.params.id);
     }
     res.redirect('/admin/products');
   });

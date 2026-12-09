@@ -13,6 +13,7 @@ const MIGRATIONS = [
   { version: 4, file: '004-payment-booking.sql' },
   { version: 5, file: '005-staff-totp.sql' },
   { version: 6, file: '006-calendar-reminders.sql' },
+  { version: 8, file: '008-promos-intro.sql' },
 ];
 
 const DEFAULT_SETTINGS = {
