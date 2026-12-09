@@ -4,6 +4,7 @@
 import { audit, getSetting } from '../db/index.js';
 import { addDays, localDateStr } from '../lib/time.js';
 import { redeemPromo } from './commerce.js';
+import { activatePendingGiftCard, redeemGiftCard } from './giftcards.js';
 
 export async function createStripeClient(secretKey) {
   const Stripe = (await import('stripe')).default;
@@ -41,14 +42,31 @@ export function createStripeService({ env = process.env, client } = {}) {
     async createPackCheckout({
       product, clientEmail, baseUrl, currency,
       finalAmountCents, promoCode, promoCodeId, discountCents = 0,
+      giftCardId = null, giftCardAppliedCents = 0,
     }) {
       const s = await getClient();
-      const hasDiscount = Number.isFinite(finalAmountCents)
-        && (finalAmountCents < product.price_cents || Boolean(promoCodeId));
+      const hasGiftCard = Boolean(giftCardId) && giftCardAppliedCents > 0;
+      const hasDiscount = (Number.isFinite(finalAmountCents)
+        && (finalAmountCents < product.price_cents || Boolean(promoCodeId)))
+        || hasGiftCard;
       const unitAmount = hasDiscount ? finalAmountCents : product.price_cents;
-      const itemName = (hasDiscount && promoCode)
-        ? `${product.name} (Promo: ${promoCode})`
+      const tags = [];
+      if (promoCode) tags.push(`Promo: ${promoCode}`);
+      if (hasGiftCard) tags.push('Gift card applied');
+      const itemName = (hasDiscount && tags.length)
+        ? `${product.name} (${tags.join(', ')})`
         : product.name;
+      const metadata = {
+        kind: 'pack',
+        pack_product_id: String(product.id),
+        client_email: clientEmail,
+        promo_code_id: promoCodeId ? String(promoCodeId) : '',
+        discount_cents: String(discountCents || 0),
+      };
+      if (hasGiftCard) {
+        metadata.gift_card_id = String(giftCardId);
+        metadata.gift_card_applied_cents = String(giftCardAppliedCents);
+      }
       return s.checkout.sessions.create({
         mode: 'payment',
         customer_email: clientEmail,
@@ -62,15 +80,37 @@ export function createStripeService({ env = process.env, client } = {}) {
               },
               quantity: 1,
             }],
-        metadata: {
-          kind: 'pack',
-          pack_product_id: String(product.id),
-          client_email: clientEmail,
-          promo_code_id: promoCodeId ? String(promoCodeId) : '',
-          discount_cents: String(discountCents || 0),
-        },
+        metadata,
         success_url: `${baseUrl}/buy/thanks?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${baseUrl}/buy`,
+      });
+    },
+
+    /** One-time Checkout for a digital gift card. Returns the session (url etc). */
+    async createGiftCardCheckout({ card, baseUrl, currency }) {
+      const s = await getClient();
+      const curr = (currency || card.currency || 'HKD').toLowerCase();
+      const itemName = card.recipient_name
+        ? `Gift card for ${card.recipient_name}`
+        : 'Digital gift card';
+      return s.checkout.sessions.create({
+        mode: 'payment',
+        customer_email: card.purchaser_email || undefined,
+        line_items: [{
+          price_data: {
+            currency: curr,
+            unit_amount: card.initial_cents,
+            product_data: { name: itemName },
+          },
+          quantity: 1,
+        }],
+        metadata: {
+          kind: 'gift_card',
+          gift_card_id: String(card.id),
+          client_email: card.purchaser_email || '',
+        },
+        success_url: `${baseUrl}/gift-cards?purchased=1&session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${baseUrl}/gift-cards`,
       });
     },
 
@@ -175,6 +215,16 @@ export function fulfillCheckoutSession(db, session) {
     const existing = db.prepare('SELECT id FROM payments WHERE stripe_session_id = ?').get(session.id);
     if (existing) return { fulfilled: false, reason: 'already_processed' };
 
+    if (meta.kind === 'gift_card') {
+      const giftCardId = Number(meta.gift_card_id);
+      if (!giftCardId) throw new Error('Missing gift_card_id in checkout metadata');
+      const res = activatePendingGiftCard(db, giftCardId, session.id);
+      if (res.alreadyProcessed) return { fulfilled: false, reason: 'already_processed' };
+      if (!res.activated) return { fulfilled: false, reason: res.reason || 'not_pending' };
+      audit(db, 'stripe-webhook', 'gift_card_fulfilled', `gift_card:${res.card.id}`);
+      return { fulfilled: true, kind: 'gift_card', cardId: res.card.id };
+    }
+
     let client = db.prepare('SELECT * FROM clients WHERE email = ?').get(email);
     if (!client) {
       const info = db.prepare(
@@ -191,13 +241,22 @@ export function fulfillCheckoutSession(db, session) {
     if (meta.kind === 'pack') {
       const product = db.prepare('SELECT * FROM pack_products WHERE id = ?').get(Number(meta.pack_product_id));
       if (!product) throw new Error(`Unknown pack product ${meta.pack_product_id}`);
+      const giftCardId = Number(meta.gift_card_id) || null;
+      const giftCardAppliedCents = Math.max(0, Number(meta.gift_card_applied_cents) || 0);
+      if (giftCardId && giftCardAppliedCents > 0) {
+        redeemGiftCard(db, giftCardId, {
+          clientId: client.id,
+          amountCents: giftCardAppliedCents,
+          reference: `pack:${product.name}`,
+        });
+      }
       const tz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
       const expiresOn = product.validity_days
         ? addDays(localDateStr(tz), product.validity_days) : null;
       db.prepare(
         `INSERT INTO passes (client_id, name, credits_total, credits_remaining, expires_on, price_paid_cents, source)
          VALUES (?, ?, ?, ?, ?, ?, 'purchase')`
-      ).run(client.id, product.name, product.credits, product.credits, expiresOn, amount);
+      ).run(client.id, product.name, product.credits, product.credits, expiresOn, amount + giftCardAppliedCents);
       db.prepare(
         `INSERT INTO payments (client_id, amount_cents, currency, method, reference, what, status, stripe_session_id, promo_code_id, discount_cents)
          VALUES (?, ?, ?, 'stripe', ?, 'pack', 'paid', ?, ?, ?)`

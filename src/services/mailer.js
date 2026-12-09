@@ -197,4 +197,14 @@ export const emails = {
       text: `Hi ${clientName},\n\nYour ${passName} at ${studio} has ${creditsRemaining} credit${creditsRemaining === 1 ? '' : 's'} remaining and expires on ${expiresOn}.${manage}\n\n${studio}`,
     };
   },
+  giftCardReceived({ studio, recipientName, purchaserEmail, code, amountFormatted, message, buyUrl }) {
+    const greeting = recipientName ? `Hi ${recipientName},` : 'Hi there,';
+    const fromLine = purchaserEmail ? ` from ${purchaserEmail}` : '';
+    const msgBlock = message ? `\n\nPersonal message:\n${message}` : '';
+    const useBlock = buyUrl ? `\n\nRedeem your gift card on class passes here: ${buyUrl}` : '';
+    return {
+      subject: `You received a ${amountFormatted} gift card for ${studio}`,
+      text: `${greeting}\n\nYou've received a ${amountFormatted} digital gift card${fromLine} for ${studio}!${msgBlock}\n\nGift card code: ${code}${useBlock}\n\n${studio}`,
+    };
+  },
 };

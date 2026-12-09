@@ -4,12 +4,16 @@
   <h2>Almost there</h2>
   <% const item = product || plan; %>
   <% const hasDiscount = typeof discountCents === 'number' && discountCents > 0; %>
+  <% const hasGiftCard = typeof giftAppliedCents === 'number' && giftAppliedCents > 0 && typeof giftCard !== 'undefined' && giftCard; %>
   <% const totalCents = typeof finalCents === 'number' ? finalCents : (item ? item.price_cents : 0); %>
   <% if (item) { %>
     <p>You're reserving: <strong><%= item.name %></strong>
-       - <% if (hasDiscount) { %><s><%= fmtMoney(item.price_cents) %></s> <strong><%= fmtMoney(totalCents) %></strong><% } else { %><%= fmtMoney(item.price_cents) %><% } %><%= plan ? '/month' : '' %></p>
+       - <% if (hasDiscount || hasGiftCard) { %><s><%= fmtMoney(item.price_cents) %></s> <strong><%= fmtMoney(totalCents) %></strong><% } else { %><%= fmtMoney(item.price_cents) %><% } %><%= plan ? '/month' : '' %></p>
     <% if (hasDiscount && typeof promo !== 'undefined' && promo) { %>
       <p><small>Promo code <strong><%= promo.code %></strong> applied (-<%= fmtMoney(discountCents) %>).</small></p>
+    <% } %>
+    <% if (hasGiftCard) { %>
+      <p><small>Gift card <strong><%= giftCard.code %></strong> applied (-<%= fmtMoney(giftAppliedCents) %>). Remaining due at studio: <strong><%= fmtMoney(totalCents) %></strong>.</small></p>
     <% } %>
   <% } %>
   <p>Online payment isn't enabled<%= plan && stripeConfigured ? ' for this plan' : '' %>, so to complete your purchase:</p>

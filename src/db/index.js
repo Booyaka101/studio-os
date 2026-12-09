@@ -16,6 +16,7 @@ const MIGRATIONS = [
   { version: 7, file: '007-spot-layouts.sql' },
   { version: 8, file: '008-promos-intro.sql' },
   { version: 9, file: '009-instructor-pay.sql' },
+  { version: 12, file: '012-gift-cards.sql' },
 ];
 
 const DEFAULT_SETTINGS = {
