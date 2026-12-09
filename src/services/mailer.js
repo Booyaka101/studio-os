@@ -197,4 +197,31 @@ export const emails = {
       text: `Hi ${clientName},\n\nYour ${passName} at ${studio} has ${creditsRemaining} credit${creditsRemaining === 1 ? '' : 's'} remaining and expires on ${expiresOn}.${manage}\n\n${studio}`,
     };
   },
+  workshopConfirmation({ studio, clientName, workshopTitle, when, paymentNote, magicUrl }) {
+    const manage = magicUrl ? `\n\nManage your account: ${magicUrl}` : '';
+    return {
+      subject: `Workshop registered: ${workshopTitle} - ${when}`,
+      text: `Hi ${clientName},\n\nYou're registered for ${workshopTitle} (${when}) at ${studio}.\nPayment: ${paymentNote}.${manage}\n\nSee you there!\n${studio}`,
+    };
+  },
+  workshopWaitlisted({ studio, clientName, workshopTitle, when, magicUrl }) {
+    const manage = magicUrl ? `\n\nManage your account: ${magicUrl}` : '';
+    return {
+      subject: `Workshop waitlist: ${workshopTitle} - ${when}`,
+      text: `Hi ${clientName},\n\n${workshopTitle} (${when}) is currently full, so you are on the waitlist. We will email you if a spot opens up.${manage}\n\n${studio}`,
+    };
+  },
+  workshopWaitlistPromotion({ studio, clientName, workshopTitle, when, magicUrl }) {
+    const manage = magicUrl ? `\n\nManage your account: ${magicUrl}` : '';
+    return {
+      subject: `Workshop spot opened: ${workshopTitle} - ${when}`,
+      text: `Hi ${clientName},\n\nA spot opened up: you are now registered for ${workshopTitle} (${when}) at ${studio}.${manage}\n\n${studio}`,
+    };
+  },
+  workshopCancellation({ studio, clientName, workshopTitle, when }) {
+    return {
+      subject: `Workshop registration cancelled: ${workshopTitle} - ${when}`,
+      text: `Hi ${clientName},\n\nYour registration for ${workshopTitle} (${when}) at ${studio} has been cancelled.\n\n${studio}`,
+    };
+  },
 };

@@ -1,0 +1,75 @@
+<%- include('../partials/head') %>
+<h3>Workshops &amp; special events</h3>
+<details open>
+  <summary role="button" class="outline">Add workshop</summary>
+  <form method="post" action="/admin/workshops"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="grid">
+      <label>Title <input name="title" required placeholder="Weekend Handstand Intensive"></label>
+      <label>Instructor
+        <select name="instructor_id">
+          <option value="">None</option>
+          <% for (const i of instructors) { if (!i.active) continue; %>
+            <option value="<%= i.id %>"><%= i.name %></option>
+          <% } %>
+        </select>
+      </label>
+    </div>
+    <div class="grid">
+      <label>Start date <input type="date" name="start_date" required></label>
+      <label>Start time <input name="start_time" required pattern="[0-2][0-9]:[0-5][0-9]" placeholder="10:00"></label>
+      <label>End date <input type="date" name="end_date" required></label>
+      <label>End time <input name="end_time" required pattern="[0-2][0-9]:[0-5][0-9]" placeholder="16:00"></label>
+    </div>
+    <div class="grid">
+      <label>Capacity <input type="number" name="capacity" value="16" min="1" required></label>
+      <label>Price <input type="number" name="price" value="0" min="0" step="0.01" required></label>
+      <label>Stripe Price ID <input name="stripe_price_id" placeholder="price_... (optional)"></label>
+    </div>
+    <label>Description <textarea name="description" rows="2"></textarea></label>
+    <label>Multi-session notes <textarea name="sessions_notes" rows="2" placeholder="Day 1: Foundations&#10;Day 2: Inversions"></textarea></label>
+    <button>Create workshop</button>
+  </form>
+</details>
+<% if (!workshops.length) { %><p>No workshops yet.</p><% } %>
+<% for (const w of workshops) { %>
+  <details>
+    <summary>
+      <strong><%= w.title %></strong> · <%= fmtDt(w.starts_at) %> - <%= fmtDt(w.ends_at) %>
+      · <%= w.registered_count %>/<%= w.capacity %><% if (w.waitlist_count) { %> (+<%= w.waitlist_count %> WL)<% } %>
+      · <%= w.price_cents > 0 ? fmtMoney(w.price_cents) : 'Free' %>
+      <%= w.active ? '' : ' · INACTIVE' %>
+    </summary>
+    <p><a href="/admin/workshops/<%= w.id %>" role="button" class="slim outline">View roster (<%= w.registered_count %>)</a></p>
+    <form method="post" action="/admin/workshops/<%= w.id %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="grid">
+        <label>Title <input name="title" value="<%= w.title %>" required></label>
+        <label>Instructor
+          <select name="instructor_id">
+            <option value="">None</option>
+            <% for (const i of instructors) { if (!i.active && i.id !== w.instructor_id) continue; %>
+              <option value="<%= i.id %>" <%= i.id === w.instructor_id ? 'selected' : '' %>><%= i.name %><%= i.active ? '' : ' (inactive)' %></option>
+            <% } %>
+          </select>
+        </label>
+      </div>
+      <div class="grid">
+        <label>Start date <input type="date" name="start_date" value="<%= w.start_date %>" required></label>
+        <label>Start time <input name="start_time" value="<%= w.start_time %>" required pattern="[0-2][0-9]:[0-5][0-9]"></label>
+        <label>End date <input type="date" name="end_date" value="<%= w.end_date %>" required></label>
+        <label>End time <input name="end_time" value="<%= w.end_time %>" required pattern="[0-2][0-9]:[0-5][0-9]"></label>
+      </div>
+      <div class="grid">
+        <label>Capacity <input type="number" name="capacity" value="<%= w.capacity %>" min="1" required></label>
+        <label>Price <input type="number" name="price" value="<%= (w.price_cents / 100).toFixed(2) %>" min="0" step="0.01" required></label>
+        <label>Stripe Price ID <input name="stripe_price_id" value="<%= w.stripe_price_id || '' %>"></label>
+      </div>
+      <label>Description <textarea name="description" rows="2"><%= w.description %></textarea></label>
+      <label>Multi-session notes <textarea name="sessions_notes" rows="2"><%= w.sessions_notes %></textarea></label>
+      <div class="grid">
+        <button>Save</button>
+        <button name="action" value="toggle" class="outline secondary"><%= w.active ? 'Deactivate' : 'Reactivate' %></button>
+      </div>
+    </form>
+  </details>
+<% } %>
+<%- include('../partials/foot') %>

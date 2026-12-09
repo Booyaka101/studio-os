@@ -13,11 +13,13 @@ import { createTotpService } from './services/totp.js';
 import setupRoutes from './routes/setup.js';
 import authRoutes from './routes/auth.js';
 import publicRoutes from './routes/public.js';
+import workshopsRoutes from './routes/workshops.js';
 import embedRoutes from './routes/embed.js';
 import meRoutes from './routes/me.js';
 import adminRoutes from './routes/admin.js';
 import adminSpotsRoutes from './routes/admin_spots.js';
 import adminPromoRoutes from './routes/admin_promos.js';
+import adminWorkshopsRoutes from './routes/admin_workshops.js';
 import instructorRoutes from './routes/instructor.js';
 import webhookRoutes from './routes/webhooks.js';
 
@@ -154,6 +156,10 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
     windowMs: RL_WINDOW, max: 30, env, now,
     message: 'Too many booking attempts from your address — please wait a few minutes and try again.',
   }));
+  app.post('/workshops/:id/register', createRateLimiter({
+    windowMs: RL_WINDOW, max: 30, env, now,
+    message: 'Too many registration attempts from your address - please wait a few minutes and try again.',
+  }));
 
   // CSRF protection: a random per-session token lives in the signed cookie
   // session and must be echoed back (hidden `_csrf` input or `x-csrf-token`
@@ -191,10 +197,12 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
   app.use('/', authRoutes(services));
   app.use('/admin/spots', adminSpotsRoutes(services));
   app.use('/admin/promos', adminPromoRoutes(services));
+  app.use('/admin/workshops', adminWorkshopsRoutes(services));
   app.use('/admin', adminRoutes(services));
   app.use('/instructor', instructorRoutes(services));
   app.use('/me', meRoutes(services));
   app.use('/embed', embedRoutes(services));
+  app.use('/workshops', workshopsRoutes(services));
   app.use('/', publicRoutes(services));
 
   // 404 + error handler

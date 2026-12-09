@@ -4,6 +4,7 @@
 import { audit, getSetting } from '../db/index.js';
 import { addDays, localDateStr } from '../lib/time.js';
 import { redeemPromo } from './commerce.js';
+import { fulfillWorkshopCheckout } from './workshops.js';
 
 export async function createStripeClient(secretKey) {
   const Stripe = (await import('stripe')).default;
@@ -74,6 +75,33 @@ export function createStripeService({ env = process.env, client } = {}) {
       });
     },
 
+    /** One-time Checkout for a workshop registration. Returns the session (url etc). */
+    async createWorkshopCheckout({ workshop, registrationId, clientEmail, baseUrl, currency }) {
+      const s = await getClient();
+      return s.checkout.sessions.create({
+        mode: 'payment',
+        customer_email: clientEmail,
+        line_items: workshop.stripe_price_id
+          ? [{ price: workshop.stripe_price_id, quantity: 1 }]
+          : [{
+              price_data: {
+                currency: (currency || 'HKD').toLowerCase(),
+                unit_amount: workshop.price_cents,
+                product_data: { name: workshop.title },
+              },
+              quantity: 1,
+            }],
+        metadata: {
+          kind: 'workshop',
+          registration_id: String(registrationId),
+          workshop_id: String(workshop.id),
+          client_email: clientEmail,
+        },
+        success_url: `${baseUrl}/buy/thanks?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${baseUrl}/workshops/${workshop.id}`,
+      });
+    },
+
     /** One-time Checkout for a drop-in class booking. Returns the session (url etc). */
     async createDropInCheckout({
       inst, paymentId, clientEmail, amountCents, promo, discountCents = 0, baseUrl, currency,
@@ -125,6 +153,33 @@ export function createStripeService({ env = process.env, client } = {}) {
       });
     },
 
+    /** One-time Checkout for a workshop registration. Returns the session (url etc). */
+    async createWorkshopCheckout({ workshop, registrationId, clientEmail, baseUrl, currency }) {
+      const s = await getClient();
+      return s.checkout.sessions.create({
+        mode: 'payment',
+        customer_email: clientEmail,
+        line_items: workshop.stripe_price_id
+          ? [{ price: workshop.stripe_price_id, quantity: 1 }]
+          : [{
+              price_data: {
+                currency: (currency || 'HKD').toLowerCase(),
+                unit_amount: workshop.price_cents,
+                product_data: { name: workshop.title },
+              },
+              quantity: 1,
+            }],
+        metadata: {
+          kind: 'workshop',
+          registration_id: String(registrationId),
+          workshop_id: String(workshop.id),
+          client_email: clientEmail,
+        },
+        success_url: `${baseUrl}/buy/thanks?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${baseUrl}/workshops/${workshop.id}`,
+      });
+    },
+
     /**
      * Carry a staff status change over to the membership's subscription, so a
      * cancelled or paused member stops being billed. Pausing voids invoices
@@ -170,6 +225,7 @@ export function fulfillCheckoutSession(db, session) {
   // Bank debits and other delayed methods complete the session before the money
   // arrives. checkout.session.async_payment_succeeded brings it back as 'paid'.
   if (session.payment_status === 'unpaid') return { fulfilled: false, reason: 'awaiting_payment' };
+  if (meta.kind === 'workshop') return fulfillWorkshopCheckout(db, session);
 
   return db.transaction(() => {
     const existing = db.prepare('SELECT id FROM payments WHERE stripe_session_id = ?').get(session.id);
