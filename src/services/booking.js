@@ -6,6 +6,7 @@
 import { getSetting } from '../db/index.js';
 import { localDateStr, hoursBetween, addDays } from '../lib/time.js';
 import { getInstanceSpotMap, firstAvailableSpot } from './spots.js';
+import { assessFee, waivePendingBookingFee } from './fees.js';
 
 export class BookingError extends Error {
   constructor(code, message) {
@@ -287,13 +288,30 @@ export function cancelBooking(db, bookingId, options = {}) {
     db.prepare("UPDATE bookings SET status = 'cancelled', cancelled_at = ? WHERE id = ?")
       .run(nowIso, bookingId);
 
+    let feeId = null;
+    if (wasBooked && late && !options.forceRefund) {
+      feeId = assessFee(db, {
+        clientId: booking.client_id,
+        bookingId: booking.id,
+        kind: 'late_cancel',
+        nowIso,
+      });
+    }
+
     // A freed confirmed spot promotes the first waitlisted booking, but not
     // into a class that's already running: they'd be charged for missing it.
     let promoted = null;
     if (wasBooked && !started && bookedCount(db, inst.id) < inst.capacity) {
       promoted = promoteNext(db, inst, nowIso);
     }
-    return { booking: { ...booking, status: 'cancelled', cancelled_at: nowIso }, refunded, late, promoted, instance: inst };
+    return {
+      booking: { ...booking, status: 'cancelled', cancelled_at: nowIso },
+      refunded,
+      late,
+      promoted,
+      instance: inst,
+      feeId,
+    };
   })();
 }
 
@@ -328,10 +346,21 @@ export function markAttendance(db, bookingId, status) {
   if (!['attended', 'no_show', 'booked'].includes(status)) {
     throw new BookingError('bad_status', 'Invalid attendance status');
   }
-  const r = db.prepare(
-    "UPDATE bookings SET status = ? WHERE id = ? AND status IN ('booked','attended','no_show')"
-  ).run(status, bookingId);
-  if (r.changes !== 1) throw new BookingError('not_found', 'Booking not found or not markable');
+  return db.transaction(() => {
+    const booking = db.prepare(
+      "SELECT * FROM bookings WHERE id = ? AND status IN ('booked','attended','no_show')"
+    ).get(bookingId);
+    if (!booking) throw new BookingError('not_found', 'Booking not found or not markable');
+    db.prepare('UPDATE bookings SET status = ? WHERE id = ?').run(status, bookingId);
+
+    let feeId = null;
+    if (status === 'no_show') {
+      feeId = assessFee(db, { clientId: booking.client_id, bookingId, kind: 'no_show' });
+    } else if (booking.status === 'no_show') {
+      waivePendingBookingFee(db, bookingId, 'no_show');
+    }
+    return { feeId };
+  })();
 }
 
 /**

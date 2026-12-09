@@ -18,6 +18,7 @@ import { localDateStr, localTimeStr, zonedToUtc, addDays, weekdayOf, resolveNow 
 import { isEmail } from '../lib/email.js';
 import { sanitizeHttpUrl } from '../lib/branding.js';
 import { instructorPayoutReport, atRiskClients, lowCreditPasses } from '../services/analytics.js';
+import { pendingFees, resolveFee } from '../services/fees.js';
 
 export default function adminRoutes(services) {
   const { db, mailer, stripe } = services;
@@ -75,8 +76,10 @@ export default function adminRoutes(services) {
     ).all(today, soon);
     const atRisk = atRiskClients(db, { tz, nowIso });
     const lowCredits = lowCreditPasses(db, { tz, nowIso, maxCredits: 1 });
+    const pendingFeeRows = pendingFees(db, { limit: 50 });
     res.render('admin/dashboard', {
-      title: 'Dashboard', todayClasses, weekRevenue, expiringPasses, pendingPayments, atRisk, lowCredits,
+      title: 'Dashboard', todayClasses, weekRevenue, expiringPasses, pendingPayments,
+      pendingFees: pendingFeeRows, atRisk, lowCredits,
     });
   });
 
@@ -617,10 +620,12 @@ export default function adminRoutes(services) {
     const payments = db.prepare('SELECT * FROM payments WHERE client_id = ? ORDER BY created_at DESC LIMIT 100').all(client.id);
     const plans = db.prepare('SELECT * FROM membership_plans WHERE active = 1').all();
     const packProducts = db.prepare('SELECT * FROM pack_products WHERE active = 1').all();
+    const clientPendingFees = pendingFees(db, { clientId: client.id });
     const magicUrl = `${services.baseUrl(req)}/me?token=${makeMagicToken(db, client.id)}`;
-    // `client` is a reserved EJS option name — pass as clientInfo.
+    // `client` is a reserved EJS option name - pass as clientInfo.
     res.render('admin/client', {
-      title: client.name, clientInfo: client, bookings, passes, memberships, payments, plans, packProducts, magicUrl,
+      title: client.name, clientInfo: client, bookings, passes, memberships, payments,
+      pendingFees: clientPendingFees, plans, packProducts, magicUrl,
     });
   });
 
@@ -722,6 +727,30 @@ export default function adminRoutes(services) {
     })();
     audit(db, who(req), 'payment_mark_paid', `payment:${req.params.id}`);
     res.redirect(req.get('referer') || '/admin');
+  });
+
+  r.post('/fees/:id/resolve', (req, res) => {
+    const fee = db.prepare('SELECT * FROM fee_charges WHERE id = ?').get(req.params.id);
+    if (!fee) return res.status(404).render('error', { title: 'Not found', message: 'Fee not found.' });
+    const status = req.body.status === 'waived' ? 'waived' : (req.body.status === 'paid' ? 'paid' : null);
+    const method = ['cash', 'fps', 'other'].includes(req.body.method) ? req.body.method : 'cash';
+    if (!status) {
+      req.session.flash = 'Invalid fee action.';
+    } else {
+      const ok = resolveFee(db, fee.id, { status, method, who: who(req) });
+      req.session.flash = ok
+        ? (status === 'paid' ? 'Fee marked paid.' : 'Fee waived.')
+        : 'Fee was already resolved.';
+    }
+    let back = `/admin/clients/${fee.client_id}`;
+    const ref = req.get('referer');
+    if (ref) {
+      try {
+        const u = new URL(ref, services.baseUrl(req));
+        if (u.pathname.startsWith('/admin')) back = u.pathname + u.search;
+      } catch { /* ignore invalid referer */ }
+    }
+    res.redirect(back);
   });
 
   // ---------------------------------------------------------------- products
@@ -880,6 +909,16 @@ export default function adminRoutes(services) {
     }
     if (b.late_cancel_policy) {
       setSetting(db, 'late_cancel_policy', b.late_cancel_policy === 'refund' ? 'refund' : 'forfeit');
+    }
+    if (b.late_cancel_fee !== undefined) {
+      const cents = parseCents(b.late_cancel_fee);
+      if (cents === null) errors.push('Late-cancel fee must be zero or a positive number.');
+      else setSetting(db, 'late_cancel_fee_cents', String(cents));
+    }
+    if (b.no_show_fee !== undefined) {
+      const cents = parseCents(b.no_show_fee);
+      if (cents === null) errors.push('No-show fee must be zero or a positive number.');
+      else setSetting(db, 'no_show_fee_cents', String(cents));
     }
     if (b.waiver_markdown !== undefined) setSetting(db, 'waiver_markdown', b.waiver_markdown);
     if (b.brand_color !== undefined) {
