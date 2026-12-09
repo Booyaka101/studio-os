@@ -23,6 +23,7 @@ const MIGRATIONS = [
   { version: 14, file: '014-fees-portal.sql' },
   { version: 15, file: '015-growth-crm.sql' },
   { version: 16, file: '016-appointments.sql' },
+  { version: 17, file: '017-retail-pos.sql' },
 ];
 
 const DEFAULT_SETTINGS = {

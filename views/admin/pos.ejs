@@ -1,0 +1,381 @@
+<%- include('../partials/head') %>
+<h3>Front-Desk Retail POS</h3>
+<p>
+  <small>
+    Paid sales: <strong><%= summary.salesCount %></strong> ·
+    Retail revenue: <strong><%= fmtMoney(summary.totalCents) %></strong>
+    <% if (summary.giftCardAppliedCents > 0) { %>
+      · Gift cards redeemed: <strong><%= fmtMoney(summary.giftCardAppliedCents) %></strong>
+    <% } %>
+  </small>
+</p>
+
+<% if (lowStock.length) { %>
+  <article class="flash" role="status">
+    <strong>Low stock alert:</strong>
+    <% lowStock.forEach((p, idx) => { %>
+      <%= idx > 0 ? ', ' : '' %><strong><%= p.name %></strong> (<%= p.sku %>: <%= p.stock_qty %> left)
+    <% }) %>
+  </article>
+<% } %>
+
+<div class="grid">
+  <section>
+    <h4>Products</h4>
+    <% if (!activeProducts.length) { %>
+      <p>No active retail products yet. Open Inventory &amp; SKU management below to add items.</p>
+    <% } else { %>
+      <div class="pos-grid">
+        <% for (const p of activeProducts) { %>
+          <button
+            type="button"
+            class="outline pos-tile"
+            data-product-id="<%= p.id %>"
+            data-name="<%= p.name %>"
+            data-sku="<%= p.sku %>"
+            data-price-cents="<%= p.price_cents %>"
+            data-price-formatted="<%= fmtMoney(p.price_cents) %>"
+            data-stock="<%= p.stock_qty %>"
+            <%= p.stock_qty <= 0 ? 'disabled' : '' %>
+          >
+            <strong><%= p.name %></strong>
+            <small><%= p.category %> · <%= p.sku %></small>
+            <span><%= fmtMoney(p.price_cents) %> · <%= p.stock_qty > 0 ? `${p.stock_qty} in stock` : 'Out of stock' %></span>
+          </button>
+        <% } %>
+      </div>
+    <% } %>
+  </section>
+
+  <aside class="pos-cart">
+    <article>
+      <h4>Checkout cart</h4>
+      <form method="post" action="/admin/pos/checkout" id="pos-checkout-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="cart_json" id="pos-cart-json" value="">
+
+        <div id="pos-cart-items">
+          <p><small>Click a product tile to add it to the cart.</small></p>
+        </div>
+        <p id="pos-cart-summary" hidden>
+          <strong>Total: <span id="pos-cart-total"><%= fmtMoney(0) %></span></strong>
+          <button type="button" class="outline secondary slim" id="pos-clear-cart">Clear</button>
+        </p>
+
+        <% if (activeProducts.length) { %>
+          <details>
+            <summary><small>Manual item quantities (no-JS fallback)</small></summary>
+            <table>
+              <thead><tr><th>Item</th><th>Stock</th><th>Qty</th></tr></thead>
+              <tbody>
+                <% for (const p of activeProducts) { %>
+                  <tr>
+                    <td>
+                      <%= p.name %> (<%= fmtMoney(p.price_cents) %>)
+                      <input type="hidden" name="product_id[]" value="<%= p.id %>">
+                    </td>
+                    <td><%= p.stock_qty %></td>
+                    <td><input type="number" name="qty[]" min="0" max="<%= p.stock_qty %>" value="0" aria-label="Quantity for <%= p.name %>"></td>
+                  </tr>
+                <% } %>
+              </tbody>
+            </table>
+          </details>
+        <% } %>
+
+        <label>Client (optional)
+          <select name="client_id">
+            <option value="">Walk-in client</option>
+            <% for (const c of clients) { %>
+              <option value="<%= c.id %>"><%= c.name %><%= c.email ? ` (${c.email})` : '' %></option>
+            <% } %>
+          </select>
+        </label>
+
+        <div class="grid">
+          <label>Payment method
+            <select name="method">
+              <option value="cash">Cash</option>
+              <option value="fps">FPS</option>
+              <option value="card">Card</option>
+              <option value="gift_card">Gift card</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
+          <label>Gift card code (optional)
+            <input type="text" name="gift_card_code" placeholder="GC-XXXX-XXXX-XXXX">
+          </label>
+        </div>
+
+        <label>Notes (optional)
+          <input type="text" name="notes" maxlength="200" placeholder="Optional receipt note">
+        </label>
+
+        <button type="submit">Complete sale</button>
+      </form>
+    </article>
+  </aside>
+</div>
+
+<details <%= !products.length ? 'open' : '' %>>
+  <summary role="button" class="outline">Inventory &amp; SKU management (<%= products.length %>)</summary>
+  <article>
+    <h5>Add new retail SKU</h5>
+    <form method="post" action="/admin/pos/products"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="grid">
+        <label>SKU <input type="text" name="sku" required maxlength="64" placeholder="SOCK-BLK-M"></label>
+        <label>Name <input type="text" name="name" required maxlength="160" placeholder="Grip Socks (M)"></label>
+        <label>Category
+          <input type="text" name="category" list="pos-categories" value="Merchandise" maxlength="80">
+          <datalist id="pos-categories">
+            <option value="Socks"></option>
+            <option value="Mats & Gear"></option>
+            <option value="Drinks"></option>
+            <option value="Merchandise"></option>
+          </datalist>
+        </label>
+      </div>
+      <div class="grid">
+        <label>Price (<%= currency %>) <input type="number" name="price" step="0.01" min="0" required placeholder="120"></label>
+        <label>Initial stock <input type="number" name="stock_qty" min="0" value="10" required></label>
+        <label>Low-stock threshold <input type="number" name="low_stock_threshold" min="0" value="3" required></label>
+      </div>
+      <button type="submit">Add product</button>
+    </form>
+
+    <% if (products.length) { %>
+      <h5>Current inventory</h5>
+      <table>
+        <thead>
+          <tr>
+            <th>SKU</th>
+            <th>Product</th>
+            <th>Category</th>
+            <th>Price</th>
+            <th>Stock</th>
+            <th>Status</th>
+            <th>Adjust stock</th>
+            <th>Toggle</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% for (const p of products) { %>
+            <tr>
+              <td><code><%= p.sku %></code></td>
+              <td><strong><%= p.name %></strong></td>
+              <td><%= p.category %></td>
+              <td><%= fmtMoney(p.price_cents) %></td>
+              <td>
+                <strong><%= p.stock_qty %></strong>
+                <% if (p.active && p.stock_qty <= p.low_stock_threshold) { %>
+                  <span class="badge badge-warn">Low</span>
+                <% } %>
+              </td>
+              <td>
+                <span class="badge <%= p.active ? 'badge-brand' : 'badge-muted' %>">
+                  <%= p.active ? 'active' : 'inactive' %>
+                </span>
+              </td>
+              <td>
+                <form method="post" action="/admin/pos/products/<%= p.id %>/stock" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <input type="number" name="stock_qty" min="0" value="<%= p.stock_qty %>" aria-label="Set stock for <%= p.name %>" style="width: 5.5rem; display: inline-block; margin: 0;">
+                  <button type="submit" class="slim">Save</button>
+                </form>
+              </td>
+              <td>
+                <form method="post" action="/admin/pos/products/<%= p.id %>/toggle" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <button type="submit" class="outline secondary slim"><%= p.active ? 'Deactivate' : 'Activate' %></button>
+                </form>
+              </td>
+            </tr>
+          <% } %>
+        </tbody>
+      </table>
+    <% } %>
+  </article>
+</details>
+
+<section>
+  <div class="slim-row" style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+    <h4 style="margin: 0;">Recent retail sales</h4>
+    <a href="/admin/pos/sales.csv" role="button" class="outline slim">Export sales CSV</a>
+  </div>
+
+  <% if (!sales.length) { %>
+    <p>No retail sales recorded yet.</p>
+  <% } else { %>
+    <table>
+      <thead>
+        <tr>
+          <th>Receipt</th>
+          <th>When</th>
+          <th>Client</th>
+          <th>Items</th>
+          <th>Method</th>
+          <th>Total</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const s of sales) { %>
+          <tr>
+            <td><a href="/admin/pos/sales/<%= s.id %>">#<%= s.id %></a></td>
+            <td><%= fmtDt(s.created_at) %></td>
+            <td><%= s.client_name || 'Walk-in' %></td>
+            <td>
+              <% for (const it of s.items) { %>
+                <div><small><%= it.product_name %> x<%= it.qty %></small></div>
+              <% } %>
+            </td>
+            <td>
+              <%= s.method %>
+              <% if (s.gift_card_applied_cents > 0) { %>
+                <div><small>GC <%= s.gift_card_code || '' %>: -<%= fmtMoney(s.gift_card_applied_cents) %></small></div>
+              <% } %>
+            </td>
+            <td><strong><%= fmtMoney(s.total_cents) %></strong></td>
+            <td>
+              <span class="badge <%= s.status === 'paid' ? 'badge-brand' : 'badge-muted' %>"><%= s.status %></span>
+            </td>
+            <td>
+              <a href="/admin/pos/sales/<%= s.id %>" role="button" class="outline slim">Receipt</a>
+              <% if (s.status === 'paid') { %>
+                <form method="post" action="/admin/pos/sales/<%= s.id %>/refund" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <button type="submit" class="outline contrast slim">Refund</button>
+                </form>
+              <% } %>
+            </td>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
+  <% } %>
+</section>
+
+<script>
+(function () {
+  var tiles = document.querySelectorAll('.pos-tile');
+  var cartItemsEl = document.getElementById('pos-cart-items');
+  var cartSummaryEl = document.getElementById('pos-cart-summary');
+  var cartTotalEl = document.getElementById('pos-cart-total');
+  var cartJsonEl = document.getElementById('pos-cart-json');
+  var clearBtn = document.getElementById('pos-clear-cart');
+  var form = document.getElementById('pos-checkout-form');
+  if (!tiles.length || !cartItemsEl || !cartJsonEl || !form) return;
+
+  var currency = <%- JSON.stringify(currency) %>;
+  var formatter = new Intl.NumberFormat('en', { style: 'currency', currency: currency || 'HKD', minimumFractionDigits: 0 });
+  var cart = new Map();
+
+  function syncJson() {
+    var payload = [];
+    cart.forEach(function (entry) {
+      if (entry.qty > 0) payload.push({ productId: entry.productId, qty: entry.qty });
+    });
+    cartJsonEl.value = payload.length ? JSON.stringify(payload) : '';
+  }
+
+  function renderCart() {
+    while (cartItemsEl.firstChild) cartItemsEl.removeChild(cartItemsEl.firstChild);
+    if (!cart.size) {
+      var emptyP = document.createElement('p');
+      var emptySmall = document.createElement('small');
+      emptySmall.textContent = 'Click a product tile to add it to the cart.';
+      emptyP.appendChild(emptySmall);
+      cartItemsEl.appendChild(emptyP);
+      cartSummaryEl.hidden = true;
+      cartTotalEl.textContent = formatter.format(0);
+      syncJson();
+      return;
+    }
+
+    var totalCents = 0;
+    var list = document.createElement('ul');
+    list.style.listStyle = 'none';
+    list.style.paddingLeft = '0';
+
+    cart.forEach(function (entry) {
+      var lineCents = entry.priceCents * entry.qty;
+      totalCents += lineCents;
+
+      var li = document.createElement('li');
+      li.style.display = 'flex';
+      li.style.justifyContent = 'space-between';
+      li.style.alignItems = 'center';
+      li.style.gap = '0.5rem';
+      li.style.marginBottom = '0.45rem';
+
+      var label = document.createElement('span');
+      label.textContent = entry.name + ' x' + entry.qty + ' (' + formatter.format(lineCents / 100) + ')';
+
+      var controls = document.createElement('span');
+      controls.style.display = 'inline-flex';
+      controls.style.gap = '0.25rem';
+
+      var decBtn = document.createElement('button');
+      decBtn.type = 'button';
+      decBtn.className = 'outline secondary slim';
+      decBtn.textContent = '-';
+      decBtn.addEventListener('click', function () {
+        if (entry.qty <= 1) cart.delete(entry.productId);
+        else entry.qty -= 1;
+        renderCart();
+      });
+
+      var incBtn = document.createElement('button');
+      incBtn.type = 'button';
+      incBtn.className = 'outline secondary slim';
+      incBtn.textContent = '+';
+      incBtn.disabled = entry.qty >= entry.stock;
+      incBtn.addEventListener('click', function () {
+        if (entry.qty < entry.stock) {
+          entry.qty += 1;
+          renderCart();
+        }
+      });
+
+      controls.appendChild(decBtn);
+      controls.appendChild(incBtn);
+      li.appendChild(label);
+      li.appendChild(controls);
+      list.appendChild(li);
+    });
+
+    cartItemsEl.appendChild(list);
+    cartSummaryEl.hidden = false;
+    cartTotalEl.textContent = formatter.format(totalCents / 100);
+    syncJson();
+  }
+
+  tiles.forEach(function (tile) {
+    tile.addEventListener('click', function () {
+      var id = Number(tile.dataset.productId);
+      var stock = Number(tile.dataset.stock);
+      if (!id || stock <= 0) return;
+      var existing = cart.get(id);
+      if (existing) {
+        if (existing.qty < stock) existing.qty += 1;
+      } else {
+        cart.set(id, {
+          productId: id,
+          name: tile.dataset.name,
+          priceCents: Number(tile.dataset.priceCents),
+          stock: stock,
+          qty: 1,
+        });
+      }
+      renderCart();
+    });
+  });
+
+  if (clearBtn) {
+    clearBtn.addEventListener('click', function () {
+      cart.clear();
+      renderCart();
+    });
+  }
+
+  form.addEventListener('submit', syncJson);
+})();
+</script>
+<%- include('../partials/foot') %>
