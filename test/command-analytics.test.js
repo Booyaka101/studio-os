@@ -143,9 +143,10 @@ test('analytics: tableExists and studioKpis work both without and with Wave 3 ta
   const nowIso = '2026-06-15T06:00:00Z'; // 14:00 HKT on 2026-06-15
 
   assert.equal(tableExists(db, 'clients'), true);
-  assert.equal(tableExists(db, 'appointments'), false);
-  assert.equal(tableExists(db, 'retail_sales'), false);
-  assert.equal(tableExists(db, 'sub_requests'), false);
+  assert.equal(tableExists(db, 'appointments'), true);
+  assert.equal(tableExists(db, 'retail_sales'), true);
+  assert.equal(tableExists(db, 'sub_requests'), true);
+  assert.equal(tableExists(db, 'nonexistent_table_xyz'), false);
   assert.equal(tableExists(db, ''), false);
 
   const c1 = makeClient(db, { name: 'Ana' });
