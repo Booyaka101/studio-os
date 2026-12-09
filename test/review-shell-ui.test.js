@@ -55,6 +55,10 @@ test('branding.js: renderSafeMarkdown blocks raw HTML, event handlers, and dange
     '',
     '<script>alert(1)</script>',
     '',
+    'Nested <scr<script>ipt>alert(1)</scr</script>ipt>',
+    '',
+    '<svg onload=alert(1)>',
+    '',
     '<img src=x onerror=alert(1)>',
     '',
     '[click js](javascript:alert(1))',
@@ -69,6 +73,7 @@ test('branding.js: renderSafeMarkdown blocks raw HTML, event handlers, and dange
 
   for (const out of [renderSafeMarkdown(payload), renderSafeMarkdown(payload, marked.parse)]) {
     assert.doesNotMatch(out, /<script\b/i);
+    assert.doesNotMatch(out, /<svg\b/i);
     assert.doesNotMatch(out, /<[a-z][^>]*\bon[a-z]+\s*=/i);
     assert.match(out, /&lt;script&gt;/i);
     assert.match(out, /&lt;img\b/i);

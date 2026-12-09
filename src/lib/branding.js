@@ -3,10 +3,6 @@ import { marked } from 'marked';
 import { getSetting } from '../db/index.js';
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
-const DANGEROUS_TAG_PAIR_RE = /<(script|style|iframe|object|embed|svg|math)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
-const DANGEROUS_TAG_SINGLE_RE = /<\/?(script|style|iframe|object|embed|svg|math)\b[^>]*>/gi;
-const EVENT_HANDLER_ATTR_RE = /\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
-const URL_ATTR_RE = /\b(href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
 
 const NAMED_ENTITIES = {
   colon: ':',
@@ -179,36 +175,33 @@ export function renderBrandedEmailHtml({
 </html>`;
 }
 
+function createSafeMarkdownRenderer() {
+  const renderer = new marked.Renderer();
+  renderer.html = ({ text }) => escapeHtml(text);
+  renderer.link = function ({ href, title, tokens }) {
+    const body = this.parser.parseInline(tokens);
+    const safeHref = isSafeMarkdownUrl(href, 'href') ? escapeHtml(href) : '#';
+    const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
+    return `<a href="${safeHref}"${titleAttr}>${body}</a>`;
+  };
+  renderer.image = function ({ href, title, text }) {
+    const safeSrc = isSafeMarkdownUrl(href, 'src') ? escapeHtml(href) : '';
+    const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
+    return `<img src="${safeSrc}" alt="${escapeHtml(text || '')}"${titleAttr}>`;
+  };
+  return renderer;
+}
+
 /**
- * Render Markdown safely to HTML: blocks raw HTML tags / inline event handlers
- * and neutralizes javascript:, data:, vbscript:, and unknown URL schemes.
+ * Render Markdown safely to HTML: escapes all raw HTML tokens and neutralizes
+ * javascript:, data:, vbscript:, and unknown URL schemes via a safe marked Renderer.
  */
 export function renderSafeMarkdown(md, markedParse) {
   const raw = String(md ?? '');
   if (!raw.trim()) return '';
-
-  let rendered;
-  if (typeof markedParse === 'function') {
-    rendered = markedParse(raw.replace(/</g, '&lt;'));
-  } else {
-    const renderer = new marked.Renderer();
-    renderer.html = ({ text }) => escapeHtml(text);
-    rendered = marked.parse(raw, { renderer });
-  }
-
-  return String(rendered ?? '')
-    .replace(DANGEROUS_TAG_PAIR_RE, '')
-    .replace(DANGEROUS_TAG_SINGLE_RE, '')
-    .replace(/<[^>]+>/g, (tag) =>
-      tag
-        .replace(EVENT_HANDLER_ATTR_RE, '')
-        .replace(URL_ATTR_RE, (full, attr, qDouble, qSingle, unquoted) => {
-          const val = qDouble ?? qSingle ?? unquoted ?? '';
-          const lowerAttr = attr.toLowerCase();
-          if (isSafeMarkdownUrl(val, lowerAttr)) return full;
-          return lowerAttr === 'href' ? `${attr}="#"` : `${attr}=""`;
-        })
-    );
+  const renderer = createSafeMarkdownRenderer();
+  const parse = typeof markedParse === 'function' ? markedParse : marked.parse;
+  return String(parse(raw, { renderer }) ?? '');
 }
 
 export const buildBrandedEmailHtml = renderBrandedEmailHtml;
