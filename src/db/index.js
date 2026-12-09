@@ -14,6 +14,7 @@ const MIGRATIONS = [
   { version: 5, file: '005-staff-totp.sql' },
   { version: 6, file: '006-calendar-reminders.sql' },
   { version: 7, file: '007-spot-layouts.sql' },
+  { version: 8, file: '008-promos-intro.sql' },
 ];
 
 const DEFAULT_SETTINGS = {

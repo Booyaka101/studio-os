@@ -4,6 +4,7 @@ import { getSetting, audit } from '../db/index.js';
 import { upcomingInstances } from '../services/schedule.js';
 import { book, resolvePayment, BookingError } from '../services/booking.js';
 import { getInstanceSpotMap } from '../services/spots.js';
+import { isEligibleForIntro, validatePromo } from '../services/commerce.js';
 import { makeMagicToken } from '../services/auth.js';
 import { emails } from '../services/mailer.js';
 import { isEmail } from '../lib/email.js';
@@ -67,18 +68,20 @@ export default function publicRoutes(services) {
     });
   });
 
-  r.post('/class/:id/book', async (req, res) => {
+  r.post('/class/:id/book', async (req, res, next) => {
     const inst = loadInstanceFull(db, req.params.id);
     if (!inst || inst.status !== 'scheduled') {
       return res.status(404).render('error', { title: 'Not found', message: 'Class not found.' });
     }
-    const { name, email, waiver_agree, spot_label } = req.body;
+    const { name, email, waiver_agree, spot_label, pay_mode, promo_code } = req.body;
+    const wantsOnline = pay_mode === 'online' && services.stripe.checkoutReady && inst.drop_in_price_cents > 0;
+    const rawPromo = String(promo_code || '').trim();
     const renderErr = (error, status = 400) => res.status(status).render('public/class', {
       title: inst.class_name, inst, full: inst.booked_count >= inst.capacity,
       spotMap: getInstanceSpotMap(db, inst.id),
       selectedSpot: spot_label || null,
       waiverHtml: marked.parse(getSetting(db, 'waiver_markdown', '')),
-      error, form: { name, email },
+      error, form: { name, email, pay_mode, promo_code },
     });
 
     if (!isEmail(email)) return renderErr('A valid email is required.');
@@ -95,21 +98,55 @@ export default function publicRoutes(services) {
             .run(new Date().toISOString(), client.id);
         }
         const booked = book(db, client.id, inst.id, { recordDue: true, spotLabel: spot_label });
+        let promoResult = null;
+        if (!booked.waitlisted && booked.booking.paid_with === 'drop_in_manual' && booked.paymentId && rawPromo) {
+          promoResult = validatePromo(db, rawPromo, 'drop_in', inst.drop_in_price_cents);
+          if (!promoResult.valid) {
+            throw new BookingError('invalid_promo', promoResult.error);
+          }
+          db.prepare(
+            'UPDATE payments SET amount_cents = ?, promo_code_id = ?, discount_cents = ? WHERE id = ?'
+          ).run(promoResult.finalCents, promoResult.promo.id, promoResult.discountCents, booked.paymentId);
+        }
         audit(db, client.email, booked.waitlisted ? 'waitlist_join' : 'booking_create',
           `instance:${inst.id} booking:${booked.booking.id}`);
-        return { client, ...booked };
+        return { client, ...booked, promoResult };
       })();
+
+      let checkoutSession = null;
+      const goOnline = wantsOnline && !result.waitlisted
+        && result.booking.paid_with === 'drop_in_manual' && result.paymentId;
+      if (goOnline) {
+        const amountCents = result.promoResult ? result.promoResult.finalCents : inst.drop_in_price_cents;
+        const discountCents = result.promoResult ? result.promoResult.discountCents : 0;
+        const promo = result.promoResult ? result.promoResult.promo : null;
+        try {
+          checkoutSession = await services.stripe.createDropInCheckout({
+            inst,
+            paymentId: result.paymentId,
+            clientEmail: result.client.email,
+            amountCents,
+            promo,
+            discountCents,
+            baseUrl: services.baseUrl(req),
+            currency: getSetting(db, 'currency', 'HKD'),
+          });
+        } catch (err) {
+          return next(err);
+        }
+      }
 
       const baseUrl = services.baseUrl(req);
       const token = makeMagicToken(db, result.client.id);
       const magicUrl = `${baseUrl}/me?token=${token}`;
       const when = res.locals.fmtDt(inst.starts_at);
       const studio = getSetting(db, 'studio_name', 'the studio');
+      const paidWithLabel = goOnline ? 'drop in online' : result.booking.paid_with.replace(/_/g, ' ');
       const baseTpl = result.waitlisted
         ? emails.waitlisted({ studio, clientName: result.client.name, className: inst.class_name, when, magicUrl })
         : emails.bookingConfirmation({
             studio, clientName: result.client.name, className: inst.class_name, when,
-            paidWith: result.booking.paid_with.replace(/_/g, ' '), magicUrl,
+            paidWith: paidWithLabel, magicUrl,
           });
       const tpl = withBrandedHtml(db, baseTpl, {
         ctaUrl: magicUrl,
@@ -120,12 +157,18 @@ export default function publicRoutes(services) {
         : buildBookingIcs({ booking: result.booking, instance: inst, client: result.client, studio, baseUrl, method: 'REQUEST' });
       mailer.send({ to: result.client.email, ...tpl, ics });
 
+      if (checkoutSession) {
+        return res.redirect(303, checkoutSession.url);
+      }
+
       // Same order promoteNext() uses to pick who gets the next free spot.
       const b = result.booking;
       const waitlistPosition = result.waitlisted ? db.prepare(
         `SELECT COUNT(*) c FROM bookings WHERE class_instance_id = ? AND status = 'waitlist'
            AND (created_at < ? OR (created_at = ? AND id <= ?))`
       ).get(inst.id, b.created_at, b.created_at, b.id).c : null;
+
+      const dueAmountCents = result.promoResult ? result.promoResult.finalCents : inst.drop_in_price_cents;
 
       // Booking needs nothing but an email, so the link can't go on screen when
       // it can go to the inbox: anyone who knows a client's address could book
@@ -134,6 +177,7 @@ export default function publicRoutes(services) {
         title: result.waitlisted ? 'Waitlisted' : 'Booked',
         inst,
         result,
+        dueAmountCents,
         magicUrl: mailer.smtpConfigured ? null : magicUrl,
         icsUrl: (!mailer.smtpConfigured && !result.waitlisted)
           ? `/me/booking/${result.booking.id}.ics?token=${encodeURIComponent(token)}`
@@ -150,18 +194,22 @@ export default function publicRoutes(services) {
           no_credits: 'Your pass no longer has enough credits.',
           invalid_spot: 'Selected spot is not valid for this class.',
           spot_taken: 'That spot was just taken. Please pick another.',
+          invalid_promo: err.message,
         };
-        return renderErr(messages[err.code] || err.message, 409);
+        return renderErr(messages[err.code] || err.message, err.code === 'invalid_promo' ? 400 : 409);
       }
       throw err;
     }
   });
 
-  // Buy page — packs + memberships.
+  const buyCatalog = () => ({
+    packs: db.prepare('SELECT * FROM pack_products WHERE active = 1 ORDER BY price_cents').all(),
+    plans: db.prepare('SELECT * FROM membership_plans WHERE active = 1 ORDER BY price_cents').all(),
+  });
+
+  // Buy page - packs + memberships.
   r.get('/buy', (req, res) => {
-    const packs = db.prepare('SELECT * FROM pack_products WHERE active = 1 ORDER BY price_cents').all();
-    const plans = db.prepare('SELECT * FROM membership_plans WHERE active = 1 ORDER BY price_cents').all();
-    res.render('public/buy', { title: 'Passes & Memberships', packs, plans, error: null });
+    res.render('public/buy', { title: 'Passes & Memberships', ...buyCatalog(), error: null });
   });
 
   r.post('/buy/pack/:id', async (req, res, next) => {
@@ -169,20 +217,51 @@ export default function publicRoutes(services) {
     if (!product) return res.status(404).render('error', { title: 'Not found', message: 'Pack not found.' });
     const email = String(req.body.email || '').trim().toLowerCase();
     if (!isEmail(email)) {
-      return res.status(400).render('public/buy_manual', { title: 'Buy', product, plan: null, email: null, error: 'A valid email is required.' });
+      return res.status(400).render('public/buy', {
+        title: 'Passes & Memberships', ...buyCatalog(), error: 'A valid email is required.',
+      });
     }
+    if (product.intro_only === 1 && !isEligibleForIntro(db, email)) {
+      return res.status(400).render('public/buy', {
+        title: 'Passes & Memberships',
+        ...buyCatalog(),
+        error: 'This intro offer is only available to new clients.',
+      });
+    }
+    const rawPromo = String(req.body.promo_code || '').trim();
+    let promoCheck = null;
+    if (rawPromo) {
+      promoCheck = validatePromo(db, rawPromo, 'pack', product.price_cents);
+      if (!promoCheck.valid) {
+        return res.status(400).render('public/buy', {
+          title: 'Passes & Memberships', ...buyCatalog(), error: promoCheck.error,
+        });
+      }
+    }
+    const finalCents = promoCheck ? promoCheck.finalCents : product.price_cents;
+    const discountCents = promoCheck ? promoCheck.discountCents : 0;
+    const promo = promoCheck ? promoCheck.promo : null;
     if (services.stripe.checkoutReady) {
       try {
         const session = await services.stripe.createPackCheckout({
-          product, clientEmail: email, baseUrl: services.baseUrl(req),
+          product,
+          clientEmail: email,
+          baseUrl: services.baseUrl(req),
           currency: getSetting(db, 'currency', 'HKD'),
+          finalAmountCents: finalCents,
+          promoCode: promo ? promo.code : null,
+          promoCodeId: promo ? promo.id : null,
+          discountCents,
         });
         return res.redirect(303, session.url);
       } catch (err) {
         return next(err);
       }
     }
-    res.render('public/buy_manual', { title: 'Almost there', product, plan: null, email, error: null });
+    res.render('public/buy_manual', {
+      title: 'Almost there', product, plan: null, email, error: null,
+      promo, discountCents, finalCents,
+    });
   });
 
   r.post('/buy/membership/:id', async (req, res, next) => {
@@ -190,19 +269,48 @@ export default function publicRoutes(services) {
     if (!plan) return res.status(404).render('error', { title: 'Not found', message: 'Plan not found.' });
     const email = String(req.body.email || '').trim().toLowerCase();
     if (!isEmail(email)) {
-      return res.status(400).render('public/buy_manual', { title: 'Buy', product: null, plan, email: null, error: 'A valid email is required.' });
+      return res.status(400).render('public/buy', {
+        title: 'Passes & Memberships', ...buyCatalog(), error: 'A valid email is required.',
+      });
     }
+    if (plan.intro_only === 1 && !isEligibleForIntro(db, email)) {
+      return res.status(400).render('public/buy', {
+        title: 'Passes & Memberships',
+        ...buyCatalog(),
+        error: 'This intro offer is only available to new clients.',
+      });
+    }
+    const rawPromo = String(req.body.promo_code || '').trim();
+    let promoCheck = null;
+    if (rawPromo) {
+      promoCheck = validatePromo(db, rawPromo, 'membership', plan.price_cents);
+      if (!promoCheck.valid) {
+        return res.status(400).render('public/buy', {
+          title: 'Passes & Memberships', ...buyCatalog(), error: promoCheck.error,
+        });
+      }
+    }
+    const finalCents = promoCheck ? promoCheck.finalCents : plan.price_cents;
+    const discountCents = promoCheck ? promoCheck.discountCents : 0;
+    const promo = promoCheck ? promoCheck.promo : null;
     if (services.stripe.checkoutReady && plan.stripe_price_id) {
       try {
         const session = await services.stripe.createMembershipCheckout({
-          plan, clientEmail: email, baseUrl: services.baseUrl(req),
+          plan,
+          clientEmail: email,
+          baseUrl: services.baseUrl(req),
+          promoCodeId: promo ? promo.id : null,
+          discountCents,
         });
         return res.redirect(303, session.url);
       } catch (err) {
         return next(err);
       }
     }
-    res.render('public/buy_manual', { title: 'Almost there', product: null, plan, email, error: null });
+    res.render('public/buy_manual', {
+      title: 'Almost there', product: null, plan, email, error: null,
+      promo, discountCents, finalCents,
+    });
   });
 
   r.get('/buy/thanks', (req, res) => {

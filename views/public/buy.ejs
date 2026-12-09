@@ -10,11 +10,12 @@
     <% if (!packs.length) { %><p>No packs available right now.</p><% } %>
     <% for (const p of packs) { %>
       <article>
-        <strong><%= p.name %></strong> — <%= fmtMoney(p.price_cents) %>
-        <br><small><%= p.credits %> classes<% if (p.validity_days) { %> · valid <%= p.validity_days %> days<% } %></small>
+        <strong><%= p.name %></strong><% if (p.intro_only) { %> <mark class="badge-intro">Intro offer</mark><% } %> - <%= fmtMoney(p.price_cents) %>
+        <br><small><%= p.credits %> classes<% if (p.validity_days) { %> · valid <%= p.validity_days %> days<% } %><% if (p.intro_only) { %> · new clients only<% } %></small>
         <form method="post" action="/buy/pack/<%= p.id %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
           <input type="email" name="email" required placeholder="you@example.com">
-          <button type="submit" class="slim"><%= stripeConfigured ? 'Buy online' : 'Reserve — pay at studio' %></button>
+          <input type="text" name="promo_code" placeholder="Promo code (optional)">
+          <button type="submit" class="slim"><%= stripeConfigured ? 'Buy online' : 'Reserve - pay at studio' %></button>
         </form>
       </article>
     <% } %>
@@ -24,11 +25,11 @@
     <% if (!plans.length) { %><p>No membership plans right now.</p><% } %>
     <% for (const p of plans) { %>
       <article>
-        <strong><%= p.name %></strong> — <%= fmtMoney(p.price_cents) %>/month
-        <br><small><%= p.unlimited ? 'Unlimited classes' : `${p.credits_per_month} classes per month` %></small>
+        <strong><%= p.name %></strong><% if (p.intro_only) { %> <mark class="badge-intro">Intro offer</mark><% } %> - <%= fmtMoney(p.price_cents) %>/month
+        <br><small><%= p.unlimited ? 'Unlimited classes' : `${p.credits_per_month} classes per month` %><% if (p.intro_only) { %> · new clients only<% } %></small>
         <form method="post" action="/buy/membership/<%= p.id %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
           <input type="email" name="email" required placeholder="you@example.com">
-          <button type="submit" class="slim"><%= (stripeConfigured && p.stripe_price_id) ? 'Subscribe online' : 'Reserve — arrange at studio' %></button>
+          <button type="submit" class="slim"><%= (stripeConfigured && p.stripe_price_id) ? 'Subscribe online' : 'Reserve - arrange at studio' %></button>
         </form>
       </article>
     <% } %>
