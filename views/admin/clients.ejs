@@ -1,6 +1,6 @@
 <%- include('../partials/head') %>
 <h3>Clients</h3>
-<form method="get" action="/admin/clients" class="grid">
+<form method="get" action="/admin/clients" class="grid" style="margin-bottom: 1rem;">
   <input type="search" name="q" value="<%= q %>" placeholder="Search name, email or phone">
   <select name="tag" aria-label="Filter by tag">
     <option value="">All tags</option>
@@ -8,7 +8,7 @@
       <option value="<%= t %>" <%= tag.toLowerCase() === t.toLowerCase() ? 'selected' : '' %>><%= t %></option>
     <% } %>
   </select>
-  <button class="slim">Filter</button>
+  <div><button class="slim">Filter</button></div>
 </form>
 <details <%= clients.length ? '' : 'open' %>>
   <summary role="button" class="outline">Add client</summary>

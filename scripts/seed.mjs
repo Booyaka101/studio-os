@@ -33,6 +33,9 @@ db.transaction(() => {
   setSetting(db, 'currency', 'HKD');
   setSetting(db, 'cancellation_window_hours', '12');
   setSetting(db, 'late_cancel_policy', 'forfeit');
+  setSetting(db, 'late_cancel_fee_cents', '10000');
+  setSetting(db, 'no_show_fee_cents', '15000');
+  setSetting(db, 'referral_reward_credits', '1');
   setSetting(db, 'brand_color', '#2d6a4f');
   setSetting(db, 'studio_tagline', 'Yoga, Reformer Pilates & Mobility');
   setSetting(db, 'studio_address', '88 Wyndham St, Central, Hong Kong');
@@ -60,14 +63,21 @@ db.transaction(() => {
   const carlos = insInstructor.run('Carlos Reyes', 'Former gymnast; handstands and mobility.', 50000, 4000).lastInsertRowid;
   const priya = insInstructor.run('Priya Nair', 'Mat and reformer pilates, pre/post-natal certified.', 55000, 3500).lastInsertRowid;
 
+  // --- locations --------------------------------------------------------
+  const insLoc = db.prepare(
+    'INSERT INTO locations (name, address, timezone, active) VALUES (?, ?, ?, 1)'
+  );
+  const centralLoc = insLoc.run('Central Flagship', '88 Wyndham St, Central, Hong Kong', 'Asia/Hong_Kong').lastInsertRowid;
+  const wanChaiLoc = insLoc.run('Wan Chai Loft', '18 Ship St, Wan Chai, Hong Kong', 'Asia/Hong_Kong').lastInsertRowid;
+
   // --- spot layouts -----------------------------------------------------
   const reformerCells = buildDefaultSpots(2, 5, 'R').map((c, idx) => ({
     ...c,
     label: `R${idx + 1}`,
   }));
   const reformerLayoutId = db.prepare(
-    'INSERT INTO spot_layouts (name, rows, cols, spots_json) VALUES (?, ?, ?, ?)'
-  ).run('Reformer Studio (2x5)', 2, 5, JSON.stringify(reformerCells)).lastInsertRowid;
+    'INSERT INTO spot_layouts (name, rows, cols, spots_json, location_id) VALUES (?, ?, ?, ?, ?)'
+  ).run('Reformer Studio (2x5)', 2, 5, JSON.stringify(reformerCells), centralLoc).lastInsertRowid;
 
   // --- class types ------------------------------------------------------
   const insType = db.prepare(
@@ -81,19 +91,19 @@ db.transaction(() => {
 
   // --- weekly rules (studio-local times) --------------------------------
   const insRule = db.prepare(
-    'INSERT INTO schedule_rules (class_type_id, instructor_id, weekday, start_time) VALUES (?, ?, ?, ?)'
+    'INSERT INTO schedule_rules (class_type_id, instructor_id, weekday, start_time, location_id) VALUES (?, ?, ?, ?, ?)'
   );
-  insRule.run(vinyasa, mei, 1, '07:15');    // Mon
-  insRule.run(vinyasa, mei, 3, '07:15');    // Wed
-  insRule.run(vinyasa, mei, 6, '10:00');    // Sat
-  insRule.run(pilates, priya, 2, '18:30');  // Tue
-  insRule.run(pilates, priya, 4, '18:30');  // Thu
-  insRule.run(reformer, priya, 1, '18:00'); // Mon
-  insRule.run(reformer, priya, 3, '18:00'); // Wed
-  insRule.run(reformer, priya, 5, '12:30'); // Fri
-  insRule.run(handstand, carlos, 6, '14:00'); // Sat
-  insRule.run(yin, mei, 0, '17:00');        // Sun
-  insRule.run(yin, priya, 5, '19:30');      // Fri
+  insRule.run(vinyasa, mei, 1, '07:15', centralLoc);    // Mon
+  insRule.run(vinyasa, mei, 3, '07:15', centralLoc);    // Wed
+  insRule.run(vinyasa, mei, 6, '10:00', centralLoc);    // Sat
+  insRule.run(pilates, priya, 2, '18:30', wanChaiLoc);  // Tue
+  insRule.run(pilates, priya, 4, '18:30', wanChaiLoc);  // Thu
+  insRule.run(reformer, priya, 1, '18:00', centralLoc); // Mon
+  insRule.run(reformer, priya, 3, '18:00', centralLoc); // Wed
+  insRule.run(reformer, priya, 5, '12:30', centralLoc); // Fri
+  insRule.run(handstand, carlos, 6, '14:00', centralLoc); // Sat
+  insRule.run(yin, mei, 0, '17:00', wanChaiLoc);        // Sun
+  insRule.run(yin, priya, 5, '19:30', wanChaiLoc);      // Fri
 
   // --- products & promos ------------------------------------------------
   const insPack = db.prepare('INSERT INTO pack_products (name, credits, price_cents, validity_days, intro_only) VALUES (?, ?, ?, ?, ?)');
@@ -108,15 +118,65 @@ db.transaction(() => {
     "INSERT INTO promo_codes (code, discount_type, discount_value, applies_to, max_uses) VALUES ('WELCOME15', 'percent', 15, 'all', 100)"
   ).run();
 
-  // --- clients, passes, memberships ------------------------------------
+  // --- clients, passes, memberships, referrals, gift cards --------------
   const insClient = db.prepare(
-    "INSERT INTO clients (name, email, phone, waiver_signed_at, source) VALUES (?, ?, ?, ?, 'manual')"
+    "INSERT INTO clients (name, email, phone, waiver_signed_at, source, tags, referral_code, referred_by_client_id, sms_reminders) VALUES (?, ?, ?, ?, 'manual', ?, ?, ?, ?)"
   );
   const now = new Date().toISOString();
-  const alice = insClient.run('Alice Chan', 'alice.chan@example.com', '+852 9123 0001', now).lastInsertRowid;
-  const ben = insClient.run('Ben Kwok', 'ben.kwok@example.com', '+852 9123 0002', now).lastInsertRowid;
-  const carmen = insClient.run('Carmen Ho', 'carmen.ho@example.com', '+852 9123 0003', now).lastInsertRowid;
-  const dev = insClient.run('Dev Patel', 'dev.patel@example.com', '+852 9123 0004', null).lastInsertRowid; // no waiver yet
+  const alice = insClient.run('Alice Chan', 'alice.chan@example.com', '+852 9123 0001', now, 'VIP', 'REF-DEMO01', null, 1).lastInsertRowid;
+  const ben = insClient.run('Ben Kwok', 'ben.kwok@example.com', '+852 9123 0002', now, '', null, alice, 0).lastInsertRowid;
+  const carmen = insClient.run('Carmen Ho', 'carmen.ho@example.com', '+852 9123 0003', now, 'Prenatal', null, null, 0).lastInsertRowid;
+  const dev = insClient.run('Dev Patel', 'dev.patel@example.com', '+852 9123 0004', null, 'Injury: left knee', null, null, 0).lastInsertRowid; // no waiver yet
+
+  db.prepare(
+    `INSERT INTO referrals (referrer_client_id, referred_client_id, reward_credits, status, rewarded_at)
+     VALUES (?, ?, 1, 'rewarded', ?)`
+  ).run(alice, ben, now);
+
+  db.prepare(
+    `INSERT INTO gift_cards (code, initial_cents, balance_cents, currency, purchaser_email, recipient_name, recipient_email, message, status)
+     VALUES ('GC-DEMO-2026-YOGA', 50000, 50000, 'HKD', 'ben.kwok@example.com', 'Alice Chan', 'alice.chan@example.com', 'Enjoy a few classes on me!', 'active')`
+  ).run();
+
+  // --- workshops & special events ---------------------------------------
+  const futureIso = (days, hourUtc, min = 0) => {
+    const d = new Date(Date.now() + days * 86400000);
+    d.setUTCHours(hourUtc, min, 0, 0);
+    return d.toISOString().slice(0, 19) + 'Z';
+  };
+  const insWorkshop = db.prepare(
+    `INSERT INTO workshops (title, description, instructor_id, location_id, starts_at, ends_at, sessions_notes, capacity, price_cents, active)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+  );
+  const wsHandstand = insWorkshop.run(
+    'Handstand Intensive',
+    'Three-hour deep dive into wrist prep, chest-to-wall alignment, and safe bailouts.',
+    carlos,
+    centralLoc,
+    futureIso(10, 6, 0),
+    futureIso(10, 9, 0),
+    'Bring grip socks if preferred. Open to confident beginners and intermediates.',
+    12,
+    68000,
+  ).lastInsertRowid;
+  const wsSound = insWorkshop.run(
+    'Sunday Sound Bath',
+    'Guided restorative breathwork followed by live crystal singing bowls.',
+    mei,
+    wanChaiLoc,
+    futureIso(14, 11, 0),
+    futureIso(14, 12, 30),
+    'Mats, bolsters, and eye pillows provided.',
+    18,
+    38000,
+  ).lastInsertRowid;
+  const insWsReg = db.prepare(
+    `INSERT INTO workshop_registrations (workshop_id, client_id, status, payment_status, amount_cents)
+     VALUES (?, ?, 'registered', ?, ?)`
+  );
+  insWsReg.run(wsHandstand, alice, 'paid', 68000);
+  insWsReg.run(wsHandstand, carmen, 'paid', 68000);
+  insWsReg.run(wsSound, ben, 'pending', 38000);
 
   const in6months = new Date(Date.now() + 182 * 86400000).toISOString().slice(0, 10);
   db.prepare(
@@ -147,7 +207,7 @@ db.transaction(() => {
 
   // --- historical attended classes for payout & retention reports --------
   const insPastInst = db.prepare(
-    "INSERT INTO class_instances (class_type_id, instructor_id, starts_at, duration_min, capacity, status, spot_layout_id) VALUES (?, ?, ?, ?, ?, 'scheduled', ?)"
+    "INSERT INTO class_instances (class_type_id, instructor_id, starts_at, duration_min, capacity, status, spot_layout_id, location_id) VALUES (?, ?, ?, ?, ?, 'scheduled', ?, ?)"
   );
   const insAttended = db.prepare(
     "INSERT INTO bookings (class_instance_id, client_id, status, paid_with, spot_label, created_at) VALUES (?, ?, 'attended', 'pack', ?, ?)"
@@ -155,19 +215,19 @@ db.transaction(() => {
   const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 19) + 'Z';
   // Current-month past classes (last 24h / earlier this month) for instructor payout report
   const yesterdayIso = new Date(Date.now() - 26 * 3600000).toISOString().slice(0, 19) + 'Z';
-  const pastVinyasa = insPastInst.run(vinyasa, mei, yesterdayIso, 60, 14, null).lastInsertRowid;
+  const pastVinyasa = insPastInst.run(vinyasa, mei, yesterdayIso, 60, 14, null, centralLoc).lastInsertRowid;
   insAttended.run(pastVinyasa, alice, null, yesterdayIso);
   insAttended.run(pastVinyasa, carmen, null, yesterdayIso);
 
-  const pastReformer = insPastInst.run(reformer, priya, yesterdayIso, 55, 10, reformerLayoutId).lastInsertRowid;
+  const pastReformer = insPastInst.run(reformer, priya, yesterdayIso, 55, 10, reformerLayoutId, centralLoc).lastInsertRowid;
   insAttended.run(pastReformer, alice, 'R1', yesterdayIso);
   insAttended.run(pastReformer, ben, 'R2', yesterdayIso);
 
   // Older attended classes (>21 days ago) for Dev Patel -> Retention Watch at-risk regular
   const older1 = daysAgo(35);
   const older2 = daysAgo(28);
-  const oldInst1 = insPastInst.run(vinyasa, mei, older1, 60, 14, null).lastInsertRowid;
-  const oldInst2 = insPastInst.run(pilates, priya, older2, 55, 10, null).lastInsertRowid;
+  const oldInst1 = insPastInst.run(vinyasa, mei, older1, 60, 14, null, wanChaiLoc).lastInsertRowid;
+  const oldInst2 = insPastInst.run(pilates, priya, older2, 55, 10, null, wanChaiLoc).lastInsertRowid;
   insAttended.run(oldInst1, dev, null, older1);
   insAttended.run(oldInst2, dev, null, older2);
 })();
@@ -188,9 +248,11 @@ for (const inst of upcoming) {
 }
 
 console.log(`Seeded demo studio "Harbour Movement Studio":
-  3 instructors (with pay rates), 1 spot layout (Reformer 2x5), 5 class types, 11 weekly rules -> ${created} class instances
+  2 locations (Central Flagship, Wan Chai Loft), 3 instructors (with pay rates)
+  1 spot layout (Reformer 2x5), 5 class types, 11 weekly rules -> ${created} class instances
+  2 workshops (Handstand Intensive, Sunday Sound Bath), 1 active gift card (GC-DEMO-2026-YOGA)
   4 pack products (incl. Intro Pack), 2 membership plans, 1 promo code (WELCOME15)
-  4 clients (2 passes, 1 unlimited membership), ${bookings} upcoming bookings
+  4 clients (with tags, referral REF-DEMO01, 2 passes, 1 unlimited membership), ${bookings} upcoming bookings
 
 Admin login: ${OWNER_EMAIL} / ${OWNER_PASSWORD}
 Start the app: npm start -> http://localhost:3000`);

@@ -13,6 +13,7 @@
       <div>
         <strong><a href="/workshops/<%= w.id %>"><%= w.title %></a></strong>
         <% if (w.instructor_name) { %><small>with <%= w.instructor_name %></small><% } %>
+        <% if (w.location_name) { %><span class="badge badge-muted"><%= w.location_name %></span><% } %>
         <br>
         <small><%= fmtDt(w.starts_at) %> - <%= fmtDt(w.ends_at) %></small>
         <% if (w.description) { %>

@@ -15,13 +15,14 @@ const VALID_STATUSES = new Set(['registered', 'waitlist', 'cancelled', 'attended
 const VALID_PAYMENT_STATUSES = new Set(['paid', 'pending', 'comp']);
 
 const WORKSHOP_SELECT = `
-  SELECT w.*, i.name AS instructor_name,
+  SELECT w.*, i.name AS instructor_name, l.name AS location_name,
          (SELECT COUNT(*) FROM workshop_registrations wr
           WHERE wr.workshop_id = w.id AND wr.status IN ('registered', 'attended')) AS registered_count,
          (SELECT COUNT(*) FROM workshop_registrations wr
           WHERE wr.workshop_id = w.id AND wr.status = 'waitlist') AS waitlist_count
   FROM workshops w
   LEFT JOIN instructors i ON i.id = w.instructor_id
+  LEFT JOIN locations l ON l.id = w.location_id
 `;
 
 function normalizeIso(iso) {

@@ -5,6 +5,7 @@
     <p>
       <%= fmtDt(workshop.starts_at) %> - <%= fmtDt(workshop.ends_at) %>
       <% if (workshop.instructor_name) { %> · <%= workshop.instructor_name %><% } %>
+      <% if (workshop.location_name) { %> · <%= workshop.location_name %><% } %>
       · <%= workshop.price_cents > 0 ? fmtMoney(workshop.price_cents) : 'Free' %>
     </p>
   </hgroup>
