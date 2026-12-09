@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAdmin } from '../services/auth.js';
 import { resolveNow } from '../lib/time.js';
+import { csvCell } from '../lib/csv.js';
 import {
   PosError,
   listProducts,
@@ -176,7 +177,15 @@ export default function adminPosRoutes(services) {
     const b = req.body || {};
     try {
       const items = parseCartItems(b);
-      const clientId = b.client_id && String(b.client_id).trim() !== '' ? Number(b.client_id) : null;
+      const rawClientId = b.client_id === undefined || b.client_id === null ? '' : String(b.client_id).trim();
+      let clientId = null;
+      if (rawClientId !== '') {
+        const parsed = Number(rawClientId);
+        if (!Number.isInteger(parsed) || parsed <= 0) {
+          throw new PosError('invalid_client', 'Selected client is invalid.');
+        }
+        clientId = parsed;
+      }
       const sale = recordRetailSale(db, {
         items,
         clientId,
@@ -206,7 +215,6 @@ export default function adminPosRoutes(services) {
       'method', 'gift_card_code', 'gift_card_applied_cents', 'total_cents',
       'currency', 'staff_email', 'items', 'notes',
     ];
-    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const rows = sales.map((s) => ({
       sale_id: s.id,
       created_at: s.created_at,
@@ -224,7 +232,7 @@ export default function adminPosRoutes(services) {
     }));
     const csv = [
       headers.join(','),
-      ...rows.map((row) => headers.map((h) => esc(row[h])).join(',')),
+      ...rows.map((row) => headers.map((h) => csvCell(row[h])).join(',')),
     ].join('\r\n');
     res.setHeader('Content-Disposition', 'attachment; filename="retail-sales.csv"');
     res.type('text/csv').send(csv);

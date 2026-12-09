@@ -142,18 +142,13 @@ export default function instructorRoutes(services) {
   r.post('/subs/:id/claim', (req, res) => {
     const myInstructor = resolveInstructorForUser(db, res.locals.user, { createIfMissing: true });
     try {
-      const existing = db.prepare('SELECT * FROM sub_requests WHERE id = ?').get(Number(req.params.id));
-      if (existing && existing.requested_by_instructor_id === myInstructor.id) {
-        throw new OperationsError('self_claim', 'You cannot claim your own sub request.');
-      }
-      const claimed = claimSub(db, {
+      claimSub(db, {
         subRequestId: Number(req.params.id),
         claimedByInstructorId: myInstructor.id,
         actorEmail: res.locals.user.email,
+        claimerUserId: req.session.userId,
+        now: resolveNow(services.now),
       });
-      db.prepare(
-        'INSERT OR IGNORE INTO instructor_class_assignments (instructor_id, class_id) VALUES (?, ?)'
-      ).run(req.session.userId, claimed.class_instance_id);
       req.session.flash = 'Class claimed and added to your schedule.';
     } catch (err) {
       if (!(err instanceof OperationsError)) throw err;

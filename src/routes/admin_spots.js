@@ -3,6 +3,7 @@ import { requireAdmin } from '../services/auth.js';
 import { audit } from '../db/index.js';
 import { buildDefaultSpots, parseSpots } from '../services/spots.js';
 import { listLocations, getLocation } from '../services/locations.js';
+import { resolveNow } from '../lib/time.js';
 
 export default function adminSpotsRoutes(services) {
   const { db } = services;
@@ -149,9 +150,69 @@ export default function adminSpotsRoutes(services) {
       seen.add(cell.label);
     }
 
-    db.prepare(
-      'UPDATE spot_layouts SET name = ?, rows = ?, cols = ?, spots_json = ?, location_id = ? WHERE id = ?'
-    ).run(name, rows, cols, JSON.stringify(cells), loc.locationId, existing.id);
+    const existingCells = parseSpots(existing);
+    const newByPos = new Map(cells.map((c) => [`${c.row}:${c.col}`, c]));
+    const newActiveLabels = new Set(cells.filter((c) => c.active).map((c) => c.label));
+    const renameMap = new Map();
+    for (const oldCell of existingCells) {
+      if (!oldCell.active) continue;
+      const nextCell = newByPos.get(`${oldCell.row}:${oldCell.col}`);
+      if (nextCell && nextCell.active && oldCell.label !== nextCell.label) {
+        renameMap.set(oldCell.label, nextCell.label);
+      }
+    }
+
+    const nowMs = resolveNow(services.now).getTime();
+    let errorMsg = null;
+    db.transaction(() => {
+      const upcomingBookings = db.prepare(
+        `SELECT b.id, b.class_instance_id, b.spot_label, ci.starts_at
+         FROM bookings b
+         JOIN class_instances ci ON ci.id = b.class_instance_id
+         WHERE ci.spot_layout_id = ?
+           AND ci.status = 'scheduled'
+           AND b.status IN ('booked', 'attended', 'no_show')
+           AND b.spot_label IS NOT NULL`
+      ).all(existing.id).filter((row) => Date.parse(row.starts_at) >= nowMs);
+
+      const seenPerInstance = new Map();
+      const updates = [];
+      for (const bk of upcomingBookings) {
+        const targetLabel = renameMap.has(bk.spot_label) ? renameMap.get(bk.spot_label) : bk.spot_label;
+        if (!newActiveLabels.has(targetLabel)) {
+          errorMsg = `Cannot remove or deactivate spot "${bk.spot_label}" because upcoming classes have active bookings on it.`;
+          return;
+        }
+        if (!seenPerInstance.has(bk.class_instance_id)) {
+          seenPerInstance.set(bk.class_instance_id, new Set());
+        }
+        const used = seenPerInstance.get(bk.class_instance_id);
+        if (used.has(targetLabel)) {
+          errorMsg = `Spot rename conflicts with existing upcoming booking on "${targetLabel}".`;
+          return;
+        }
+        used.add(targetLabel);
+        if (targetLabel !== bk.spot_label) {
+          updates.push({ id: bk.id, targetLabel });
+        }
+      }
+
+      if (updates.length) {
+        const setTmp = db.prepare('UPDATE bookings SET spot_label = ? WHERE id = ?');
+        for (const u of updates) setTmp.run(`__migrating_spot_${u.id}__`, u.id);
+        const setFinal = db.prepare('UPDATE bookings SET spot_label = ? WHERE id = ?');
+        for (const u of updates) setFinal.run(u.targetLabel, u.id);
+      }
+
+      db.prepare(
+        'UPDATE spot_layouts SET name = ?, rows = ?, cols = ?, spots_json = ?, location_id = ? WHERE id = ?'
+      ).run(name, rows, cols, JSON.stringify(cells), loc.locationId, existing.id);
+    })();
+
+    if (errorMsg) {
+      req.session.flash = errorMsg;
+      return res.redirect('/admin/spots');
+    }
     audit(db, who(req), 'spot_layout_update', `spot_layout:${existing.id}`);
     req.session.flash = b.action === 'regenerate' ? 'Spot grid reset with prefix.' : 'Spot layout updated.';
     res.redirect('/admin/spots');

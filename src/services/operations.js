@@ -137,7 +137,7 @@ export function listSubRequests(db, { status = 'open', limit = 100 } = {}) {
   return db.prepare(`${SUB_SELECT} ${where} ${order} LIMIT ?`).all(...params);
 }
 
-function syncPortalAssignments(db, classInstanceId, prevInstructorId, newInstructorName) {
+export function syncPortalAssignments(db, classInstanceId, prevInstructorId, newInstructorName) {
   if (prevInstructorId) {
     const prevInstr = db.prepare('SELECT name FROM instructors WHERE id = ?').get(prevInstructorId);
     if (prevInstr && prevInstr.name.trim()) {
@@ -165,25 +165,44 @@ function syncPortalAssignments(db, classInstanceId, prevInstructorId, newInstruc
  * Atomically claim an open sub request, reassigning class_instances.instructor_id
  * and writing an audit log entry.
  */
-export function claimSub(db, { subRequestId, claimedByInstructorId, actorEmail = '' } = {}) {
+export function claimSub(db, {
+  subRequestId,
+  claimedByInstructorId,
+  actorEmail = '',
+  claimerUserId = null,
+  now = new Date(),
+} = {}) {
   const srId = toPosInt(subRequestId);
   const claimerId = toPosInt(claimedByInstructorId);
   if (!srId) throw new OperationsError('not_found', 'Sub request not found.');
   if (!claimerId) throw new OperationsError('invalid_instructor', 'Instructor is required.');
 
+  const resolvedNowIso = nowIsoUtc(now);
+  const nowMs = Date.parse(resolvedNowIso);
+
   return db.transaction(() => {
-    const claimer = db.prepare('SELECT id, name FROM instructors WHERE id = ?').get(claimerId);
+    const claimer = db.prepare('SELECT id, name, active FROM instructors WHERE id = ?').get(claimerId);
     if (!claimer) throw new OperationsError('invalid_instructor', 'Claiming instructor not found.');
+    if (claimer.active !== 1) {
+      throw new OperationsError('inactive_instructor', 'Inactive instructors cannot claim sub requests.');
+    }
 
     const sr = db.prepare('SELECT * FROM sub_requests WHERE id = ?').get(srId);
     if (!sr) throw new OperationsError('not_found', 'Sub request not found.');
     if (sr.status !== 'open') {
       throw new OperationsError('not_open', 'This sub request is no longer open.');
     }
+    if (claimer.id === sr.requested_by_instructor_id) {
+      throw new OperationsError('self_claim', 'You cannot claim your own sub request.');
+    }
 
     const ci = db.prepare('SELECT * FROM class_instances WHERE id = ?').get(sr.class_instance_id);
     if (!ci || ci.status !== 'scheduled') {
       throw new OperationsError('not_scheduled', 'This class is no longer scheduled.');
+    }
+    const startMs = Date.parse(ci.starts_at);
+    if (!Number.isFinite(startMs) || startMs <= nowMs) {
+      throw new OperationsError('past_class', 'Cannot claim a sub for a past or started class.');
     }
 
     const resolvedAt = nowIsoUtc();
@@ -200,6 +219,12 @@ export function claimSub(db, { subRequestId, claimedByInstructorId, actorEmail =
       .run(claimer.id, sr.class_instance_id);
 
     syncPortalAssignments(db, sr.class_instance_id, sr.requested_by_instructor_id, claimer.name);
+    const uid = toPosInt(claimerUserId);
+    if (uid) {
+      db.prepare(
+        'INSERT OR IGNORE INTO instructor_class_assignments (instructor_id, class_id) VALUES (?, ?)'
+      ).run(uid, sr.class_instance_id);
+    }
     audit(
       db,
       actorEmail || 'system',

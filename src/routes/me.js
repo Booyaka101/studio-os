@@ -17,6 +17,7 @@ export default function meRoutes(services) {
 
   function requireClient(req, res, { plain401 = false } = {}) {
     res.setHeader('Cache-Control', 'private, no-store');
+    res.set('Referrer-Policy', 'no-referrer');
     const token = req.query.token || (req.body && req.body.token);
     const clientId = verifyMagicToken(db, token, { now: resolveNow(services.now).getTime() });
     if (!clientId) {
@@ -49,7 +50,8 @@ export default function meRoutes(services) {
     if (!auth) return;
     const { client, token } = auth;
     const nowDate = resolveNow(services.now);
-    const nowIso = nowDate.toISOString();
+    const nowMs = nowDate.getTime();
+    const sqlFloor = new Date(nowMs - 2000).toISOString().replace(/\.\d{3}Z$/, 'Z');
     const tz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
     const today = localDateStr(tz, nowDate);
     const bookings = db.prepare(
@@ -62,7 +64,7 @@ export default function meRoutes(services) {
        LEFT JOIN locations l ON l.id = ci.location_id
        WHERE b.client_id = ? AND b.status IN ('booked','waitlist') AND ci.starts_at >= ?
        ORDER BY ci.starts_at`
-    ).all(client.id, nowIso);
+    ).all(client.id, sqlFloor).filter((row) => Date.parse(row.starts_at) >= nowMs);
     const passes = db.prepare(
       'SELECT * FROM passes WHERE client_id = ? AND credits_remaining > 0 ORDER BY expires_on IS NULL, expires_on'
     ).all(client.id);
