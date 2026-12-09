@@ -53,6 +53,35 @@
   </section>
 </div>
 <section>
+  <h4>Pending fees</h4>
+  <% if (!pendingFees.length) { %><p><small>None. No pending late-cancel or no-show fees.</small></p><% } else { %>
+  <table>
+    <thead><tr><th>Client</th><th>Kind</th><th>Class</th><th>Amount</th><th>Actions</th></tr></thead>
+    <tbody>
+    <% for (const f of pendingFees) { %>
+      <tr>
+        <td><a href="/admin/clients/<%= f.client_id %>"><%= f.client_name %></a></td>
+        <td><%= f.kind === 'no_show' ? 'No-show' : 'Late cancel' %></td>
+        <td><%= f.class_name ? `${f.class_name} (${fmtDt(f.starts_at)})` : 'Studio fee' %></td>
+        <td><%= fmtMoney(f.amount_cents) %></td>
+        <td>
+          <form method="post" action="/admin/fees/<%= f.id %>/resolve" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="status" value="paid">
+            <select name="method" class="slim-select"><option value="cash">cash</option><option value="fps">FPS</option><option value="other">other</option></select>
+            <button class="slim">Mark paid</button>
+          </form>
+          <form method="post" action="/admin/fees/<%= f.id %>/resolve" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="status" value="waived">
+            <button class="slim outline secondary">Waive</button>
+          </form>
+        </td>
+      </tr>
+    <% } %>
+    </tbody>
+  </table>
+  <% } %>
+</section>
+<section>
   <h4>Retention watch</h4>
   <div class="grid">
     <article>

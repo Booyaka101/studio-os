@@ -16,6 +16,7 @@ const MIGRATIONS = [
   { version: 7, file: '007-spot-layouts.sql' },
   { version: 8, file: '008-promos-intro.sql' },
   { version: 9, file: '009-instructor-pay.sql' },
+  { version: 14, file: '014-fees-portal.sql' },
 ];
 
 const DEFAULT_SETTINGS = {
@@ -24,6 +25,8 @@ const DEFAULT_SETTINGS = {
   currency: 'HKD',
   cancellation_window_hours: '12',
   late_cancel_policy: 'forfeit', // forfeit | refund
+  late_cancel_fee_cents: '0',
+  no_show_fee_cents: '0',
   waiver_markdown: '## Liability Waiver\n\nI understand that participation in classes involves physical activity and I take part at my own risk. I confirm I am in good health and will inform the instructor of any injuries or conditions.\n\nBy checking the box I agree to this waiver.',
   setup_complete: '0',
   horizon_weeks: '8',

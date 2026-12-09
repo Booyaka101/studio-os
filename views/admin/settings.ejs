@@ -18,6 +18,14 @@
     </label>
   </div>
   <div class="grid">
+    <label>Late-cancel fee (<%= currency %>, 0 to disable)
+      <input type="number" name="late_cancel_fee" min="0" step="0.01" value="<%= ((Number(settings.late_cancel_fee_cents) || 0) / 100).toFixed(2) %>">
+    </label>
+    <label>No-show fee (<%= currency %>, 0 to disable)
+      <input type="number" name="no_show_fee" min="0" step="0.01" value="<%= ((Number(settings.no_show_fee_cents) || 0) / 100).toFixed(2) %>">
+    </label>
+  </div>
+  <div class="grid">
     <label>Class reminder (hours before, 0 to disable)
       <input type="number" name="reminder_hours_before" min="0" value="<%= settings.reminder_hours_before %>">
     </label>

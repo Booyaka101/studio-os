@@ -4,6 +4,7 @@
 import { audit, getSetting } from '../db/index.js';
 import { addDays, localDateStr } from '../lib/time.js';
 import { redeemPromo } from './commerce.js';
+import { resolveFee } from './fees.js';
 
 export async function createStripeClient(secretKey) {
   const Stripe = (await import('stripe')).default;
@@ -125,6 +126,42 @@ export function createStripeService({ env = process.env, client } = {}) {
       });
     },
 
+    /** One-time Checkout for a late-cancel or no-show fee. Returns the session. */
+    async createFeeCheckout({ fee, clientEmail, baseUrl, cancelUrl }) {
+      const s = await getClient();
+      const label = fee.kind === 'no_show' ? 'No-show fee' : 'Late cancellation fee';
+      const itemName = fee.class_name ? `${label}: ${fee.class_name}` : label;
+      return s.checkout.sessions.create({
+        mode: 'payment',
+        customer_email: clientEmail,
+        line_items: [{
+          price_data: {
+            currency: (fee.currency || 'HKD').toLowerCase(),
+            unit_amount: fee.amount_cents,
+            product_data: { name: itemName },
+          },
+          quantity: 1,
+        }],
+        metadata: {
+          kind: 'fee',
+          fee_id: String(fee.id),
+          client_email: clientEmail,
+        },
+        success_url: `${baseUrl}/buy/thanks?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: cancelUrl || `${baseUrl}/magic-link`,
+      });
+    },
+
+    /** Stripe Customer Billing Portal session for self-service card/billing management. */
+    async createBillingPortalSession({ customerId, returnUrl }) {
+      if (!customerId) throw new Error('Customer ID required');
+      const s = await getClient();
+      return s.billingPortal.sessions.create({
+        customer: customerId,
+        return_url: returnUrl,
+      });
+    },
+
     /**
      * Carry a staff status change over to the membership's subscription, so a
      * cancelled or paused member stops being billed. Pausing voids invoices
@@ -174,6 +211,8 @@ export function fulfillCheckoutSession(db, session) {
   return db.transaction(() => {
     const existing = db.prepare('SELECT id FROM payments WHERE stripe_session_id = ?').get(session.id);
     if (existing) return { fulfilled: false, reason: 'already_processed' };
+    const existingFee = db.prepare('SELECT id FROM fee_charges WHERE stripe_session_id = ?').get(session.id);
+    if (existingFee) return { fulfilled: false, reason: 'already_processed' };
 
     let client = db.prepare('SELECT * FROM clients WHERE email = ?').get(email);
     if (!client) {
@@ -181,6 +220,14 @@ export function fulfillCheckoutSession(db, session) {
         "INSERT INTO clients (name, email, source) VALUES (?, ?, 'self')"
       ).run(email.split('@')[0], email);
       client = db.prepare('SELECT * FROM clients WHERE id = ?').get(info.lastInsertRowid);
+    }
+
+    const customerId = typeof session.customer === 'string'
+      ? session.customer
+      : (session.customer && session.customer.id ? session.customer.id : null);
+    if (customerId && client.stripe_customer_id !== customerId) {
+      db.prepare('UPDATE clients SET stripe_customer_id = ? WHERE id = ?').run(customerId, client.id);
+      client = { ...client, stripe_customer_id: customerId };
     }
 
     const currency = (session.currency || getSetting(db, 'currency', 'HKD')).toUpperCase();
@@ -257,6 +304,19 @@ export function fulfillCheckoutSession(db, session) {
         return { fulfilled: true, kind: 'drop_in', clientId: payment.client_id };
       }
       return { fulfilled: false, reason: 'payment_not_found' };
+    }
+
+    if (meta.kind === 'fee') {
+      const fee = db.prepare('SELECT * FROM fee_charges WHERE id = ?').get(Number(meta.fee_id));
+      if (!fee) return { fulfilled: false, reason: 'fee_not_found' };
+      const resolved = resolveFee(db, fee.id, {
+        status: 'paid',
+        method: 'stripe',
+        stripeSessionId: session.id,
+        who: 'stripe-webhook',
+      });
+      if (!resolved) return { fulfilled: false, reason: 'already_resolved' };
+      return { fulfilled: true, kind: 'fee', clientId: fee.client_id };
     }
 
     return { fulfilled: false, reason: `unknown kind ${meta.kind}` };

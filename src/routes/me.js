@@ -2,6 +2,7 @@
 import { Router } from 'express';
 import { verifyMagicToken } from '../services/auth.js';
 import { cancelBooking, BookingError } from '../services/booking.js';
+import { pendingFees } from '../services/fees.js';
 import { getSetting, audit } from '../db/index.js';
 import { notifyPromoted, notifyCancelled } from '../services/notify.js';
 import { buildBookingIcs, buildCalendarFeedIcs, instanceFromBookingRow } from '../lib/ics.js';
@@ -67,6 +68,7 @@ export default function meRoutes(services) {
     const payments = db.prepare(
       'SELECT * FROM payments WHERE client_id = ? ORDER BY created_at DESC, id DESC LIMIT 20'
     ).all(client.id);
+    const fees = pendingFees(db, { clientId: client.id });
     const hasLowCreditPass = passes.some(
       (p) => p.credits_remaining <= 1 && (!p.expires_on || p.expires_on >= today)
     );
@@ -76,7 +78,7 @@ export default function meRoutes(services) {
     // option name (client-mode compilation) when present in render data.
     res.render('public/me', {
       title: 'My bookings', clientInfo: client, token, bookings, passes, memberships,
-      payments, hasLowCreditPass, windowHours, calendarUrl,
+      payments, pendingFees: fees, hasLowCreditPass, windowHours, calendarUrl,
     });
   });
 
@@ -178,9 +180,11 @@ export default function meRoutes(services) {
         wasBooked,
       });
       if (result.promoted) notifyPromoted(services, req, res, result.promoted, result.instance);
-      req.session.flash = result.refunded
-        ? 'Booking cancelled — your credit has been returned.'
-        : (result.late ? 'Booking cancelled. This was a late cancellation, so the credit was not returned.' : 'Booking cancelled.');
+      const feeNote = result.feeId ? ' A late-cancellation fee has been added to your account.' : '';
+      req.session.flash = (result.refunded
+        ? 'Booking cancelled. Your credit has been returned.'
+        : (result.late ? 'Booking cancelled. This was a late cancellation, so the credit was not returned.' : 'Booking cancelled.'))
+        + feeNote;
     } catch (err) {
       if (err instanceof BookingError) {
         req.session.flash = err.message;
@@ -189,6 +193,64 @@ export default function meRoutes(services) {
       }
     }
     res.redirect(`/me?token=${encodeURIComponent(token)}`);
+  });
+
+  r.post('/billing-portal', async (req, res, next) => {
+    const auth = requireClient(req, res);
+    if (!auth) return;
+    const { client, token } = auth;
+    if (!services.stripe.configured || !client.stripe_customer_id) {
+      req.session.flash = 'Billing portal is not available for this account.';
+      return res.redirect(`/me?token=${encodeURIComponent(token)}`);
+    }
+    try {
+      const returnUrl = `${services.baseUrl(req)}/me?token=${encodeURIComponent(token)}`;
+      const session = await services.stripe.createBillingPortalSession({
+        customerId: client.stripe_customer_id,
+        returnUrl,
+      });
+      audit(db, client.email, 'billing_portal_open', `client:${client.id}`);
+      return res.redirect(303, session.url);
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  r.post('/fees/:id/pay', async (req, res, next) => {
+    const auth = requireClient(req, res);
+    if (!auth) return;
+    const { client, token } = auth;
+    const fee = db.prepare(
+      `SELECT f.*, ct.name AS class_name
+       FROM fee_charges f
+       LEFT JOIN bookings b ON b.id = f.booking_id
+       LEFT JOIN class_instances ci ON ci.id = b.class_instance_id
+       LEFT JOIN class_types ct ON ct.id = ci.class_type_id
+       WHERE f.id = ?`
+    ).get(req.params.id);
+    if (!fee || fee.client_id !== client.id) {
+      return res.status(404).render('error', { title: 'Not found', message: 'Fee not found.' });
+    }
+    if (fee.status !== 'pending') {
+      req.session.flash = 'This fee has already been resolved.';
+      return res.redirect(`/me?token=${encodeURIComponent(token)}`);
+    }
+    if (!services.stripe.checkoutReady) {
+      req.session.flash = 'Online payment is not available right now. Please settle this fee at the studio.';
+      return res.redirect(`/me?token=${encodeURIComponent(token)}`);
+    }
+    try {
+      const baseUrl = services.baseUrl(req);
+      const session = await services.stripe.createFeeCheckout({
+        fee,
+        clientEmail: client.email,
+        baseUrl,
+        cancelUrl: `${baseUrl}/me?token=${encodeURIComponent(token)}`,
+      });
+      return res.redirect(303, session.url);
+    } catch (err) {
+      return next(err);
+    }
   });
 
   return r;
