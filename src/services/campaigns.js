@@ -45,10 +45,35 @@ export function personalizeTemplate(template, { firstName = 'there', studioName 
     .replace(/\{\{\s*promo_code\s*\}\}/gi, String(promoCode || ''));
 }
 
+function stripMarkdownLinks(input) {
+  let out = '';
+  let i = 0;
+  while (i < input.length) {
+    const open = input.indexOf('[', i);
+    if (open === -1) {
+      out += input.slice(i);
+      break;
+    }
+    const isImg = open > i && input[open - 1] === '!';
+    const close = input.indexOf(']', open + 1);
+    const parenEnd = (close !== -1 && input[close + 1] === '(') ? input.indexOf(')', close + 2) : -1;
+    const validSpan = parenEnd !== -1 && (isImg || close > open + 1);
+    if (!validSpan) {
+      out += input.slice(i, open + 1);
+      i = open + 1;
+      continue;
+    }
+    out += input.slice(i, isImg ? open - 1 : open);
+    const label = input.slice(open + 1, close);
+    const url = input.slice(close + 2, parenEnd);
+    out += isImg ? label : `${label} (${url})`;
+    i = parenEnd + 1;
+  }
+  return out;
+}
+
 function plainTextFromMarkdown(md) {
-  return String(md || '')
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)')
+  return stripMarkdownLinks(String(md || ''))
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/[*`~]/g, '')
     .replace(/(^|\s)_([^_]+)_(\s|$)/g, '$1$2$3')

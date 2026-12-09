@@ -169,7 +169,7 @@ test('createAndSendCampaign respects opt-ins, renders branded personalized Markd
   assert.match(adaMail.html, /<strong>Ada<\/strong>/);
   assert.match(adaMail.html, /SPRING20/);
   assert.match(adaMail.html, /https:\/\/lotus\.test\/me\?token=/);
-  assert.doesNotMatch(adaMail.html, /<script>/);
+  assert.equal(adaMail.html.toLowerCase().includes('<script'), false);
 
   const smsRows = db.prepare('SELECT * FROM sms_log ORDER BY id').all();
   assert.equal(smsRows.length, 2); // Ben + Chloe

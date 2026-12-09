@@ -98,7 +98,7 @@ test('charts: SVG builders render curves/bars/tooltips, empty states, and escape
     { label: 'Jun 2', value: 0 },
   ], { label: 'Empty <script>alert(1)</script>' });
   assert.match(emptySpark, /^<svg\b/);
-  assert.doesNotMatch(emptySpark, /<script>/);
+  assert.equal(emptySpark.toLowerCase().includes('<script'), false);
   assert.match(emptySpark, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
 
   const spark = buildSparklineSvg([

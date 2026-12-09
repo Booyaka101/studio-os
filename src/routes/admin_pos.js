@@ -28,6 +28,9 @@ function parseCartItems(body) {
     if (!Array.isArray(parsed)) {
       throw new PosError('invalid_cart', 'Invalid cart payload.');
     }
+    if (parsed.length > 200) {
+      throw new PosError('invalid_cart', 'Too many items in cart.');
+    }
     return parsed
       .map((entry) => ({
         productId: Number(entry?.productId ?? entry?.product_id),
@@ -36,13 +39,19 @@ function parseCartItems(body) {
       .filter((entry) => entry.qty !== 0);
   }
 
+  const MAX_CART_ITEMS = 200;
   const rawIds = body.product_id ?? body['product_id[]'];
   const rawQtys = body.qty ?? body['qty[]'];
-  const ids = Array.isArray(rawIds) ? rawIds : (rawIds !== undefined ? [rawIds] : []);
-  const qtys = Array.isArray(rawQtys) ? rawQtys : (rawQtys !== undefined ? [rawQtys] : []);
+  const ids = Array.isArray(rawIds)
+    ? rawIds.slice(0, MAX_CART_ITEMS)
+    : (rawIds !== undefined && typeof rawIds !== 'object' ? [rawIds] : []);
+  const qtys = Array.isArray(rawQtys)
+    ? rawQtys.slice(0, MAX_CART_ITEMS)
+    : (rawQtys !== undefined && typeof rawQtys !== 'object' ? [rawQtys] : []);
 
   const items = [];
-  for (let i = 0; i < ids.length; i++) {
+  const count = Math.min(ids.length, MAX_CART_ITEMS);
+  for (let i = 0; i < count; i++) {
     const qtyRaw = qtys[i];
     if (qtyRaw === undefined || qtyRaw === null || String(qtyRaw).trim() === '') continue;
     const qty = Number(qtyRaw);
