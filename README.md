@@ -8,8 +8,9 @@ Stripe account. Studio OS never touches the money — no processing markup, no
 per-booking fees, no contracts. Run it in one Docker container or with plain
 Node on a $5 VPS or a spare machine at the studio.
 
-- Public schedule + booking with waiver capture — clients need no passwords
-  (signed magic links for self-service cancellation)
+- Public schedule + booking with waiver capture, clients need no passwords
+  (signed magic links for self-service cancellation, personal `.ics` calendar
+  downloads/feeds, and email reminder preferences)
 - Class packs (credits), memberships (unlimited or N/month), drop-ins
 - Atomic capacity, FIFO waitlist with auto-promotion, cancellation-window policy
 - Admin: rosters + check-in, clients, manual sales, revenue/attendance reports + CSV,
@@ -160,9 +161,18 @@ links use your public domain.
 ## Email (optional)
 
 Set `SMTP_HOST` (+ `SMTP_PORT`/`SMTP_USER`/`SMTP_PASS`/`SMTP_FROM`) to send
-booking confirmations, cancellation notices, waitlist promotions and magic
-links. Without SMTP, every email is written to `data/outbox/` as a `.eml` file
-and magic links are shown directly in the UI — everything remains testable.
+booking confirmations, cancellation notices, waitlist promotions, automated
+class and expiring-pass reminders, and magic links. Without SMTP, every email
+is written to `data/outbox/` as a `.eml` file and magic links are shown directly
+in the UI, so everything remains testable offline.
+
+Confirmed booking confirmations, waitlist promotions, and cancellations include
+RFC 5545 `.ics` calendar invites/cancellations (`multipart/mixed` MIME in
+`data/outbox/` and `icalEvent` over SMTP). Clients can also download individual
+`.ics` files, copy their personal `GET /me/calendar.ics?token=...` feed URL,
+and opt out of automated reminders from their `/me` page. Automated pre-class
+and pass-expiry reminder windows are configurable under Admin -> Settings (set
+either to `0` to disable).
 
 ## Security
 

@@ -12,6 +12,7 @@ const MIGRATIONS = [
   { version: 3, file: '003-stripe-invoices.sql' },
   { version: 4, file: '004-payment-booking.sql' },
   { version: 5, file: '005-staff-totp.sql' },
+  { version: 6, file: '006-calendar-reminders.sql' },
 ];
 
 const DEFAULT_SETTINGS = {
@@ -23,6 +24,8 @@ const DEFAULT_SETTINGS = {
   waiver_markdown: '## Liability Waiver\n\nI understand that participation in classes involves physical activity and I take part at my own risk. I confirm I am in good health and will inform the instructor of any injuries or conditions.\n\nBy checking the box I agree to this waiver.',
   setup_complete: '0',
   horizon_weeks: '8',
+  reminder_hours_before: '24',
+  pass_expiry_notice_days: '7',
 };
 
 /**

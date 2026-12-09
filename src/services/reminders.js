@@ -1,0 +1,166 @@
+// Automated pre-class and expiring-pass email reminders.
+// Deduplicated in SQLite `reminder_log` so repeated ticks or restarts never double-send.
+import { getSetting, audit } from '../db/index.js';
+import { makeMagicToken } from './auth.js';
+import { emails } from './mailer.js';
+import { buildBookingIcs, instanceFromBookingRow } from '../lib/ics.js';
+import { localDateStr, addDays, formatInTz, resolveNow } from '../lib/time.js';
+
+async function trySend(mailer, payload) {
+  try {
+    const ok = await mailer.send(payload);
+    return ok !== false;
+  } catch (err) {
+    console.error('[reminders] mailer failed:', err.message);
+    return false;
+  }
+}
+
+/**
+ * Send due class and pass-expiry reminders.
+ * Options: { mailer, baseUrl?, now? } where `now` may be a Date, ISO string, ms, or () => Date|number.
+ */
+export async function runReminders(db, { mailer, baseUrl = '', now } = {}) {
+  if (!mailer) return { classReminders: 0, passReminders: 0 };
+
+  const nowDate = resolveNow(now);
+  const nowMs = nowDate.getTime();
+  const nowIso = nowDate.toISOString();
+  const tz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
+  const studio = getSetting(db, 'studio_name', 'the studio');
+  const hoursBefore = Number(getSetting(db, 'reminder_hours_before', '24'));
+  const noticeDays = Math.floor(Number(getSetting(db, 'pass_expiry_notice_days', '7')));
+
+  const cleanBase = baseUrl ? baseUrl.replace(/\/$/, '') : '';
+  const magicUrlFor = (clientId) => (
+    cleanBase ? `${cleanBase}/me?token=${makeMagicToken(db, clientId, { now: nowMs })}` : ''
+  );
+
+  const insertLog = db.prepare(
+    'INSERT OR IGNORE INTO reminder_log (kind, target_id, milestone, sent_at) VALUES (?, ?, ?, ?)'
+  );
+
+  let classReminders = 0;
+  if (Number.isFinite(hoursBefore) && hoursBefore > 0) {
+    const maxMs = nowMs + hoursBefore * 3600000;
+    // Pad SQL text bounds by 2s so .000Z vs Z lexical ordering never drops boundary rows,
+    // then check exact millisecond bounds in JS.
+    const sqlMin = new Date(nowMs - 2000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const sqlMax = new Date(maxMs + 2000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+    const rows = db.prepare(
+      `SELECT b.*, ci.starts_at, ci.duration_min, ci.status AS instance_status, ci.notes,
+              ct.name AS class_name, i.name AS instructor_name,
+              c.name AS client_name, c.email AS client_email
+       FROM bookings b
+       JOIN class_instances ci ON ci.id = b.class_instance_id
+       JOIN class_types ct ON ct.id = ci.class_type_id
+       JOIN clients c ON c.id = b.client_id
+       LEFT JOIN instructors i ON i.id = ci.instructor_id
+       WHERE b.status = 'booked'
+         AND ci.status = 'scheduled'
+         AND c.email_reminders = 1
+         AND ci.starts_at >= ?
+         AND ci.starts_at <= ?
+         AND NOT EXISTS (
+           SELECT 1 FROM reminder_log rl
+           WHERE rl.kind = 'class_reminder' AND rl.target_id = b.id AND rl.milestone = 'pre_class'
+         )
+       ORDER BY ci.starts_at, b.id`
+    ).all(sqlMin, sqlMax);
+
+    for (const row of rows) {
+      const startMs = Date.parse(row.starts_at);
+      if (!(startMs > nowMs && startMs <= maxMs)) continue;
+
+      const magicUrl = magicUrlFor(row.client_id);
+      const when = formatInTz(tz, row.starts_at);
+      const ics = buildBookingIcs({
+        booking: row,
+        instance: instanceFromBookingRow(row),
+        client: { id: row.client_id, name: row.client_name, email: row.client_email },
+        studio,
+        baseUrl: cleanBase,
+        method: 'REQUEST',
+        now: nowDate,
+      });
+
+      const sent = await trySend(mailer, {
+        to: row.client_email,
+        ...emails.classReminder({ studio, clientName: row.client_name, className: row.class_name, when, magicUrl }),
+        ics,
+      });
+      if (sent) {
+        insertLog.run('class_reminder', row.id, 'pre_class', nowIso);
+        classReminders += 1;
+      }
+    }
+  }
+
+  let passReminders = 0;
+  if (Number.isFinite(noticeDays) && noticeDays > 0) {
+    const today = localDateStr(tz, nowDate);
+    const horizon = addDays(today, noticeDays);
+
+    const passes = db.prepare(
+      `SELECT p.*, c.name AS client_name, c.email AS client_email
+       FROM passes p
+       JOIN clients c ON c.id = p.client_id
+       WHERE p.credits_remaining > 0
+         AND p.expires_on IS NOT NULL
+         AND p.expires_on BETWEEN ? AND ?
+         AND c.email_reminders = 1
+         AND NOT EXISTS (
+           SELECT 1 FROM reminder_log rl
+           WHERE rl.kind = 'pass_expiry' AND rl.target_id = p.id AND rl.milestone = p.expires_on
+         )
+       ORDER BY p.expires_on, p.id`
+    ).all(today, horizon);
+
+    for (const p of passes) {
+      const magicUrl = magicUrlFor(p.client_id);
+      const sent = await trySend(mailer, {
+        to: p.client_email,
+        ...emails.passExpiring({
+          studio,
+          clientName: p.client_name,
+          passName: p.name,
+          creditsRemaining: p.credits_remaining,
+          expiresOn: p.expires_on,
+          magicUrl,
+        }),
+      });
+      if (sent) {
+        insertLog.run('pass_expiry', p.id, p.expires_on, nowIso);
+        passReminders += 1;
+      }
+    }
+  }
+
+  if (classReminders > 0 || passReminders > 0) {
+    audit(db, 'system', 'reminders_sent', `class:${classReminders} pass:${passReminders}`);
+  }
+
+  return { classReminders, passReminders };
+}
+
+/** Run reminders immediately when setup is complete and on a recurring unref'd interval. */
+export function startReminderScheduler(db, { mailer, baseUrl = '', intervalMs = 3600000, now } = {}) {
+  let running = false;
+  const tick = () => {
+    if (running || getSetting(db, 'setup_complete', '0') !== '1') return;
+    running = true;
+    runReminders(db, { mailer, baseUrl, now })
+      .then(({ classReminders, passReminders }) => {
+        if (classReminders || passReminders) {
+          console.log(`[reminders] sent ${classReminders} class, ${passReminders} pass reminder(s)`);
+        }
+      })
+      .catch((err) => console.error('[reminders] failed:', err.message))
+      .finally(() => { running = false; });
+  };
+  tick();
+  const timer = setInterval(tick, intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
+}

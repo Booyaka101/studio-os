@@ -2,11 +2,24 @@
 // is written to data/outbox/*.eml so flows stay fully testable offline.
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
+
+function normalizeIcs(ics) {
+  if (!ics) return null;
+  const content = typeof ics === 'string' ? ics : ics.content;
+  if (!content) return null;
+  const methodMatch = content.match(/^METHOD:([A-Z]+)/m);
+  const method = (typeof ics === 'object' && ics.method) || (methodMatch && methodMatch[1]) || 'REQUEST';
+  const filename = (typeof ics === 'object' && ics.filename)
+    || (method === 'CANCEL' ? 'cancel.ics' : 'invite.ics');
+  return { content, method, filename };
+}
 
 export function createMailer({ env = process.env, outboxDir } = {}) {
   const smtpConfigured = Boolean(env.SMTP_HOST);
   const outbox = outboxDir || path.join(process.cwd(), 'data', 'outbox');
   let transportPromise = null;
+  let seq = 0;
 
   async function getTransport() {
     if (!transportPromise) {
@@ -24,22 +37,59 @@ export function createMailer({ env = process.env, outboxDir } = {}) {
   return {
     smtpConfigured,
     /** Fire-and-forget safe: never throws, logs failures. */
-    async send({ to, subject, text }) {
+    async send({ to, subject, text, ics }) {
       const from = env.SMTP_FROM || 'studio-os@localhost';
+      const cal = normalizeIcs(ics);
       try {
         if (smtpConfigured) {
           const t = await getTransport();
-          await t.sendMail({ from, to, subject, text });
+          const mail = { from, to, subject, text };
+          if (cal) {
+            mail.icalEvent = {
+              filename: cal.filename,
+              method: cal.method,
+              content: cal.content,
+            };
+          }
+          await t.sendMail(mail);
         } else {
           fs.mkdirSync(outbox, { recursive: true });
           const stamp = new Date().toISOString().replace(/[:.]/g, '-');
           const safeTo = String(to).replace(/[^a-z0-9@._-]/gi, '_');
-          const eml = [
-            `From: ${from}`, `To: ${to}`, `Subject: ${subject}`,
+          const cleanHdr = (v) => String(v ?? '').replace(/[\r\n]+/g, ' ').trim();
+          const headers = [
+            `From: ${cleanHdr(from)}`, `To: ${cleanHdr(to)}`, `Subject: ${cleanHdr(subject)}`,
             `Date: ${new Date().toUTCString()}`, 'MIME-Version: 1.0',
-            'Content-Type: text/plain; charset=utf-8', '', text,
-          ].join('\r\n');
-          fs.writeFileSync(path.join(outbox, `${stamp}_${safeTo}.eml`), eml);
+          ];
+          let eml;
+          if (cal) {
+            const boundary = `----studio-os-${crypto.randomBytes(12).toString('hex')}`;
+            eml = [
+              ...headers,
+              `Content-Type: multipart/mixed; boundary="${boundary}"`,
+              '',
+              `--${boundary}`,
+              'Content-Type: text/plain; charset=utf-8',
+              'Content-Transfer-Encoding: 8bit',
+              '',
+              String(text ?? '').replace(/\r?\n/g, '\r\n'),
+              `--${boundary}`,
+              `Content-Type: text/calendar; method=${cal.method}; charset=utf-8`,
+              `Content-Disposition: attachment; filename="${cal.filename}"`,
+              'Content-Transfer-Encoding: 8bit',
+              '',
+              cal.content.replace(/\r\n$/, ''),
+              `--${boundary}--`,
+              '',
+            ].join('\r\n');
+          } else {
+            eml = [
+              ...headers,
+              'Content-Type: text/plain; charset=utf-8', '', text,
+            ].join('\r\n');
+          }
+          const counter = String(++seq).padStart(4, '0');
+          fs.writeFileSync(path.join(outbox, `${stamp}_${counter}_${safeTo}.eml`), eml);
         }
         return true;
       } catch (err) {
@@ -87,6 +137,20 @@ export const emails = {
     return {
       subject: `${studio}: your booking management link`,
       text: `Hi ${clientName},\n\nUse this link to view and manage your bookings:\n${magicUrl}\n\nThe link is valid for 7 days.\n\n${studio}`,
+    };
+  },
+  classReminder({ studio, clientName, className, when, magicUrl }) {
+    const manage = magicUrl ? `\n\nManage your bookings: ${magicUrl}` : '';
+    return {
+      subject: `Reminder: ${className} - ${when}`,
+      text: `Hi ${clientName},\n\nReminder: you're booked for ${className} on ${when} at ${studio}.${manage}\n\nSee you soon!\n${studio}`,
+    };
+  },
+  passExpiring({ studio, clientName, passName, creditsRemaining, expiresOn, magicUrl }) {
+    const manage = magicUrl ? `\n\nView your passes and book a class: ${magicUrl}` : '';
+    return {
+      subject: `Expiring soon: ${passName} (${expiresOn})`,
+      text: `Hi ${clientName},\n\nYour ${passName} at ${studio} has ${creditsRemaining} credit${creditsRemaining === 1 ? '' : 's'} remaining and expires on ${expiresOn}.${manage}\n\n${studio}`,
     };
   },
 };

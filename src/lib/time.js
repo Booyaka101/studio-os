@@ -6,6 +6,13 @@ export function utcNow() {
   return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
+/** Resolve a Date, ISO string, ms timestamp, or clock function to a Date. */
+export function resolveNow(now) {
+  const raw = typeof now === 'function' ? now() : now;
+  if (raw === undefined || raw === null) return new Date();
+  return raw instanceof Date ? raw : new Date(raw);
+}
+
 function partsInTz(tz, date) {
   const fmt = new Intl.DateTimeFormat('en-CA', {
     timeZone: tz,

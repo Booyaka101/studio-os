@@ -10,7 +10,7 @@ import {
 } from '../services/booking.js';
 import { importClients, importPasses } from '../services/importer.js';
 import { emails } from '../services/mailer.js';
-import { notifyPromoted } from '../services/notify.js';
+import { notifyPromoted, notifyCancelled } from '../services/notify.js';
 import { localDateStr, localTimeStr, zonedToUtc, addDays, weekdayOf } from '../lib/time.js';
 import { isEmail } from '../lib/email.js';
 
@@ -347,14 +347,15 @@ export default function adminRoutes(services) {
     try {
       const { instance, affected } = cancelClass(db, Number(req.params.id));
       audit(db, who(req), 'class_cancel', `instance:${instance.id} bookings:${affected.length}`);
-      const studio = getSetting(db, 'studio_name', 'the studio');
-      const when = res.locals.fmtDt(instance.starts_at);
       for (const bk of affected) {
         const client = db.prepare('SELECT * FROM clients WHERE id = ?').get(bk.client_id);
         if (client) {
-          mailer.send({
-            to: client.email,
-            ...emails.classCancelled({ studio, clientName: client.name, className: instance.class_name, when }),
+          notifyCancelled(services, req, res, {
+            client,
+            booking: bk,
+            inst: instance,
+            wasBooked: bk.status === 'booked',
+            classCancelled: true,
           });
         }
       }
@@ -395,7 +396,20 @@ export default function adminRoutes(services) {
     const status = req.body.status;
     try {
       if (status === 'cancelled') {
+        const wasBooked = booking.status === 'booked';
         const result = cancelBooking(db, booking.id, { forceRefund: req.body.refund === '1', allowPast: true });
+        if (wasBooked) {
+          const client = db.prepare('SELECT * FROM clients WHERE id = ?').get(booking.client_id);
+          if (client) {
+            notifyCancelled(services, req, res, {
+              client,
+              booking: result.booking,
+              inst: result.instance,
+              refunded: result.refunded,
+              wasBooked: true,
+            });
+          }
+        }
         if (result.promoted) notifyPromoted(services, req, res, result.promoted, result.instance);
       } else {
         markAttendance(db, booking.id, status);
@@ -724,6 +738,12 @@ export default function adminRoutes(services) {
     }
     if (b.cancellation_window_hours !== undefined) {
       setSetting(db, 'cancellation_window_hours', String(Math.max(0, Number(b.cancellation_window_hours) || 0)));
+    }
+    if (b.reminder_hours_before !== undefined) {
+      setSetting(db, 'reminder_hours_before', String(Math.max(0, Number(b.reminder_hours_before) || 0)));
+    }
+    if (b.pass_expiry_notice_days !== undefined) {
+      setSetting(db, 'pass_expiry_notice_days', String(Math.max(0, Math.floor(Number(b.pass_expiry_notice_days) || 0))));
     }
     if (b.late_cancel_policy) {
       setSetting(db, 'late_cancel_policy', b.late_cancel_policy === 'refund' ? 'refund' : 'forfeit');
