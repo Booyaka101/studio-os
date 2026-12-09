@@ -17,6 +17,14 @@
       </select>
     </label>
   </div>
+  <div class="grid">
+    <label>Class reminder (hours before, 0 to disable)
+      <input type="number" name="reminder_hours_before" min="0" value="<%= settings.reminder_hours_before %>">
+    </label>
+    <label>Pass expiry notice (days before, 0 to disable)
+      <input type="number" name="pass_expiry_notice_days" min="0" value="<%= settings.pass_expiry_notice_days %>">
+    </label>
+  </div>
   <label>Waiver text (Markdown)
     <textarea name="waiver_markdown" rows="8"><%= settings.waiver_markdown %></textarea>
   </label>

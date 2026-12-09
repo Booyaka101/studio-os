@@ -15,7 +15,10 @@
           <% if (b.status === 'waitlist') { %><mark>waitlist</mark><% } %>
         </div>
         <div class="right">
-          <form method="post" action="/me/cancel/<%= b.id %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <% if (b.status === 'booked' && b.instance_status === 'scheduled') { %>
+            <a href="/me/booking/<%= b.id %>.ics?token=<%= encodeURIComponent(token) %>" role="button" class="slim outline">Add to calendar (.ics)</a>
+          <% } %>
+          <form method="post" action="/me/cancel/<%= b.id %>" class="inline-form"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
             <input type="hidden" name="token" value="<%= token %>">
             <button class="slim outline secondary"
               onclick="return confirm('Cancel this booking?')">Cancel</button>
@@ -26,6 +29,16 @@
   <% } %>
   <p><small>Cancel at least <%= windowHours %> hours before class starts to get your credit back.</small></p>
 </section>
+<article>
+  <h5>Calendar subscription</h5>
+  <p><small>Subscribe in Apple Calendar, Google Calendar, or Outlook using your personal feed URL:</small></p>
+  <div class="grid">
+    <input type="text" readonly value="<%= calendarUrl %>" id="calendar-feed-url" aria-label="Personal calendar feed URL" onclick="this.select()">
+    <div>
+      <button type="button" class="slim outline" onclick="(function(btn){var inp=document.getElementById('calendar-feed-url');if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(inp.value).then(function(){btn.textContent='Copied';});}else{inp.select();document.execCommand('copy');btn.textContent='Copied';}})(this)">Copy URL</button>
+    </div>
+  </div>
+</article>
 <div class="grid">
   <section>
     <h4>Class packs</h4>
@@ -44,4 +57,16 @@
     <% } %>
   </section>
 </div>
+<article>
+  <h5>Email preferences</h5>
+  <form method="post" action="/me/preferences"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="token" value="<%= token %>">
+    <label>
+      <input type="checkbox" name="email_reminders" value="1" <%= clientInfo.email_reminders ? 'checked' : '' %>>
+      Send me automated class reminders and expiring-pass notices
+    </label>
+    <p><small>Booking confirmations, cancellations, waitlist promotions, and sign-in links are always sent.</small></p>
+    <button class="slim outline">Save preferences</button>
+  </form>
+</article>
 <%- include('../partials/foot') %>

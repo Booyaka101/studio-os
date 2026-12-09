@@ -6,6 +6,7 @@ import { book, resolvePayment, BookingError } from '../services/booking.js';
 import { makeMagicToken } from '../services/auth.js';
 import { emails } from '../services/mailer.js';
 import { isEmail } from '../lib/email.js';
+import { buildBookingIcs } from '../lib/ics.js';
 
 function findOrCreateClient(db, name, email) {
   const cleanEmail = String(email || '').trim().toLowerCase();
@@ -93,7 +94,9 @@ export default function publicRoutes(services) {
         return { client, ...booked };
       })();
 
-      const magicUrl = `${services.baseUrl(req)}/me?token=${makeMagicToken(db, result.client.id)}`;
+      const baseUrl = services.baseUrl(req);
+      const token = makeMagicToken(db, result.client.id);
+      const magicUrl = `${baseUrl}/me?token=${token}`;
       const when = res.locals.fmtDt(inst.starts_at);
       const studio = getSetting(db, 'studio_name', 'the studio');
       const tpl = result.waitlisted
@@ -102,7 +105,10 @@ export default function publicRoutes(services) {
             studio, clientName: result.client.name, className: inst.class_name, when,
             paidWith: result.booking.paid_with.replace(/_/g, ' '), magicUrl,
           });
-      mailer.send({ to: result.client.email, ...tpl });
+      const ics = result.waitlisted
+        ? undefined
+        : buildBookingIcs({ booking: result.booking, instance: inst, client: result.client, studio, baseUrl, method: 'REQUEST' });
+      mailer.send({ to: result.client.email, ...tpl, ics });
 
       // Same order promoteNext() uses to pick who gets the next free spot.
       const b = result.booking;
@@ -116,7 +122,13 @@ export default function publicRoutes(services) {
       // a class in their name and walk off with their self-service link.
       res.render('public/book_result', {
         title: result.waitlisted ? 'Waitlisted' : 'Booked',
-        inst, result, magicUrl: mailer.smtpConfigured ? null : magicUrl, waitlistPosition,
+        inst,
+        result,
+        magicUrl: mailer.smtpConfigured ? null : magicUrl,
+        icsUrl: (!mailer.smtpConfigured && !result.waitlisted)
+          ? `/me/booking/${result.booking.id}.ics?token=${encodeURIComponent(token)}`
+          : null,
+        waitlistPosition,
       });
     } catch (err) {
       if (err instanceof BookingError) {

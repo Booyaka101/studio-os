@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.8.0 - 2026-12-09
+
+**Upgrading:** back up the database before starting this version. Schema v6
+migrates automatically, adding `email_reminders` on `clients` (default enabled)
+and the `reminder_log` deduplication table, plus default settings
+`reminder_hours_before` (`24`) and `pass_expiry_notice_days` (`7`). Set either
+to `0` under Admin -> Settings to disable that reminder class.
+
+- Add RFC 5545 `.ics` calendar integration (`src/lib/ics.js`) with UTC
+  timestamps, text escaping, 75-octet UTF-8 line folding, CRLF endings, and
+  deterministic `SEQUENCE` values.
+- Attach `METHOD:REQUEST` `.ics` calendar invites to confirmed booking and
+  waitlist-promotion emails (not waitlist joins) and `METHOD:CANCEL` `.ics`
+  updates on client cancellations, studio class cancellations, and admin roster
+  cancellations of confirmed bookings.
+- Extend `createMailer()` (`src/services/mailer.js`) to pass `icalEvent` via
+  nodemailer when SMTP is configured and write `multipart/mixed` MIME messages
+  to `data/outbox/*.eml` offline.
+- Add magic-token-protected `GET /me/calendar.ics` subscription feed and
+  `GET /me/booking/:bookingId.ics` single-class download, plus per-booking
+  calendar links, a copyable feed URL, and CSRF-protected reminder opt-out
+  (`POST /me/preferences`) on the client self-service page.
+- Add automated hourly reminder scheduler (`runReminders` in
+  `src/services/reminders.js`, scheduled in `src/server.js`) for upcoming
+  confirmed classes and expiring class packs, deduplicated in `reminder_log`
+  and respecting client opt-out and Admin -> Settings controls.
+- Tests: 190 -> 198, covering schema v6, RFC 5545 folding/escaping, outbox MIME
+  and SMTP `icalEvent`, booking/waitlist/cancellation `.ics` flows, `/me`
+  feed and preferences, reminder deduplication, opt-out, and `"0"` disable
+  settings.
+
 ## 0.7.1 - 2026-11-17
 
 - Fix upcoming schedule windows so fractional-second start times exclude classes

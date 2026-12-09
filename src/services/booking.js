@@ -315,6 +315,9 @@ export function cancelClass(db, instanceId, options = {}) {
         .run(nowIso, b.id);
     }
     db.prepare("UPDATE class_instances SET status = 'cancelled' WHERE id = ?").run(instanceId);
-    return { instance: inst, affected };
+    return {
+      instance: inst,
+      affected: affected.map((b) => ({ ...b, cancelled_at: nowIso })),
+    };
   })();
 }
