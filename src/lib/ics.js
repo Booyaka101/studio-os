@@ -204,3 +204,51 @@ export function buildCalendarFeedIcs({
     events,
   });
 }
+
+export function buildWorkshopIcs({
+  workshop,
+  registration = null,
+  client = null,
+  studio = 'Studio OS',
+  baseUrl,
+  method = 'REQUEST',
+  organizerEmail = 'studio-os@localhost',
+  now,
+}) {
+  const hostname = hostnameFromUrl(baseUrl);
+  const cancelled = method === 'CANCEL' || registration?.status === 'cancelled';
+  const stamp = formatIcsUtc(now || new Date());
+  const seq = bookingSequence(registration, { cancelled, now });
+  const uidOwner = client?.id || registration?.client_id || 'public';
+  const descParts = [studio];
+  if (workshop.instructor_name) descParts.push(`Instructor: ${workshop.instructor_name}`);
+  if (workshop.description) descParts.push(workshop.description);
+  if (workshop.sessions_notes) descParts.push(workshop.sessions_notes);
+
+  const lines = [
+    'BEGIN:VEVENT',
+    `UID:studio-os-workshop-${workshop.id}-${uidOwner}@${hostname}`,
+    `DTSTAMP:${stamp}`,
+    `DTSTART:${formatIcsUtc(workshop.starts_at)}`,
+    `DTEND:${formatIcsUtc(workshop.ends_at)}`,
+    `SEQUENCE:${seq}`,
+    `STATUS:${cancelled ? 'CANCELLED' : 'CONFIRMED'}`,
+    `SUMMARY:${escapeIcsText(workshop.title)}`,
+    `DESCRIPTION:${escapeIcsText(descParts.join('\n'))}`,
+    `LOCATION:${escapeIcsText(studio)}`,
+  ];
+  if (organizerEmail) {
+    lines.push(`ORGANIZER;CN="${escapeIcsText(cleanParam(studio))}":mailto:${cleanParam(organizerEmail)}`);
+  }
+  if (client?.email) {
+    const partstat = cancelled ? 'DECLINED' : 'ACCEPTED';
+    lines.push(`ATTENDEE;CN="${escapeIcsText(cleanParam(client.name || client.email))}";PARTSTAT=${partstat}:mailto:${cleanParam(client.email)}`);
+  }
+  lines.push('END:VEVENT');
+
+  return {
+    method,
+    filename: cancelled ? `workshop-${workshop.id}-cancel.ics` : `workshop-${workshop.id}.ics`,
+    content: renderCalendar({ method, events: [lines] }),
+  };
+}

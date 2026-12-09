@@ -1,0 +1,29 @@
+<%- include('../partials/head', { adminNav: false }) %>
+<article>
+  <% if (result.waitlisted) { %>
+    <h2>You're on the workshop waitlist</h2>
+    <p><strong><%= workshop.title %></strong> (<%= fmtDt(workshop.starts_at) %> - <%= fmtDt(workshop.ends_at) %>) is currently full.
+       You are #<%= waitlistPosition %> in line. If a spot opens we will register you automatically<%= smtpConfigured ? ' and email you' : '' %>.</p>
+  <% } else { %>
+    <h2>You're registered!</h2>
+    <p><strong><%= workshop.title %></strong> · <%= fmtDt(workshop.starts_at) %> - <%= fmtDt(workshop.ends_at) %></p>
+    <p>Payment:
+      <% if (workshop.price_cents === 0 || result.registration.payment_status === 'comp') { %>
+        complimentary (free).
+      <% } else if (result.registration.payment_status === 'paid') { %>
+        paid.
+      <% } else { %>
+        please pay <%= fmtMoney(workshop.price_cents) %> at the studio before the workshop starts.
+      <% } %>
+    </p>
+  <% } %>
+  <p>
+    <% if (icsUrl) { %><a href="<%= icsUrl %>" role="button" class="outline">Add to calendar (.ics)</a><% } %>
+    <% if (magicUrl) { %><a href="<%= magicUrl %>" role="button" class="outline">My account</a><% } %>
+    <a href="/workshops" role="button" class="outline secondary">All workshops</a>
+  </p>
+  <% if (!magicUrl) { %>
+    <p><small>A confirmation email has been sent to your inbox.</small></p>
+  <% } %>
+</article>
+<%- include('../partials/foot') %>
