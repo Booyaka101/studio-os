@@ -234,4 +234,20 @@ export const emails = {
       text: `${greeting}\n\nYou've received a ${amountFormatted} digital gift card${fromLine} for ${studio}!${msgBlock}\n\nGift card code: ${code}${useBlock}\n\n${studio}`,
     };
   },
+  appointmentConfirmation({ studio, clientName, typeName, instructorName, when, locationName, paymentNote, magicUrl }) {
+    const withInst = instructorName ? ` with ${instructorName}` : '';
+    const atLoc = locationName ? ` (${locationName})` : '';
+    const manage = magicUrl ? `\n\nManage your account: ${magicUrl}` : '';
+    return {
+      subject: `Private session booked: ${typeName} - ${when}`,
+      text: `Hi ${clientName},\n\nYour private session ${typeName}${withInst} is booked for ${when} at ${studio}${atLoc}.\nPayment: ${paymentNote}.${manage}\n\nSee you there!\n${studio}`,
+    };
+  },
+  appointmentCancelled({ studio, clientName, typeName, instructorName, when }) {
+    const withInst = instructorName ? ` with ${instructorName}` : '';
+    return {
+      subject: `Private session cancelled: ${typeName} - ${when}`,
+      text: `Hi ${clientName},\n\nYour private session ${typeName}${withInst} on ${when} at ${studio} has been cancelled.\n\n${studio}`,
+    };
+  },
 };

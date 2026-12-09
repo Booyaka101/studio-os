@@ -5,6 +5,7 @@ import { audit, getSetting } from '../db/index.js';
 import { addDays, localDateStr } from '../lib/time.js';
 import { redeemPromo } from './commerce.js';
 import { fulfillWorkshopCheckout } from './workshops.js';
+import { fulfillAppointmentCheckout } from './appointments.js';
 import { activatePendingGiftCard, redeemGiftCard } from './giftcards.js';
 import { resolveFee } from './fees.js';
 import { applyReferral, rewardReferralIfEligible } from './growth.js';
@@ -199,6 +200,32 @@ export function createStripeService({ env = process.env, client } = {}) {
       });
     },
 
+    /** One-time Checkout for a private 1-on-1 appointment. Returns the session (url etc). */
+    async createAppointmentCheckout({ appointment, appointmentType, clientEmail, baseUrl, currency }) {
+      const s = await getClient();
+      const amount = appointment.amount_cents ?? appointmentType.price_cents;
+      return s.checkout.sessions.create({
+        mode: 'payment',
+        customer_email: clientEmail,
+        line_items: [{
+          price_data: {
+            currency: (currency || 'HKD').toLowerCase(),
+            unit_amount: amount,
+            product_data: { name: appointmentType.name },
+          },
+          quantity: 1,
+        }],
+        metadata: {
+          kind: 'appointment',
+          appointment_id: String(appointment.id),
+          appointment_type_id: String(appointmentType.id),
+          client_email: clientEmail,
+        },
+        success_url: `${baseUrl}/buy/thanks?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${baseUrl}/appointments/${appointmentType.id}`,
+      });
+    },
+
     /** One-time Checkout for a late-cancel or no-show fee. Returns the session. */
     async createFeeCheckout({ fee, clientEmail, baseUrl, cancelUrl }) {
       const s = await getClient();
@@ -281,6 +308,7 @@ export function fulfillCheckoutSession(db, session) {
   // arrives. checkout.session.async_payment_succeeded brings it back as 'paid'.
   if (session.payment_status === 'unpaid') return { fulfilled: false, reason: 'awaiting_payment' };
   if (meta.kind === 'workshop') return fulfillWorkshopCheckout(db, session);
+  if (meta.kind === 'appointment') return fulfillAppointmentCheckout(db, session);
 
   return db.transaction(() => {
     const existing = db.prepare('SELECT id FROM payments WHERE stripe_session_id = ?').get(session.id);
