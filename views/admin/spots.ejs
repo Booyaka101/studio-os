@@ -6,6 +6,14 @@
   <form method="post" action="/admin/spots"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <div class="grid">
       <label>Layout name <input name="name" required placeholder="Reformer Studio"></label>
+      <label>Location
+        <select name="location_id">
+          <option value="">No location</option>
+          <% for (const loc of locations) { if (loc.active) { %>
+            <option value="<%= loc.id %>"><%= loc.name %></option>
+          <% } } %>
+        </select>
+      </label>
       <label>Prefix <input name="prefix" value="Spot" placeholder="Reformer, Bike, Mat"></label>
       <label>Rows <input type="number" name="rows" value="2" min="1" max="20" required></label>
       <label>Columns <input type="number" name="cols" value="4" min="1" max="20" required></label>
@@ -17,11 +25,20 @@
   <details>
     <summary>
       <strong><%= l.name %></strong> · <%= l.rows %>x<%= l.cols %> · <%= l.activeCount %> active spot<%= l.activeCount === 1 ? '' : 's' %>
+      <% if (l.location_name) { %> · <span class="badge badge-muted"><%= l.location_name %></span><% } %>
       <%= l.active ? '' : ' · INACTIVE' %>
     </summary>
     <form method="post" action="/admin/spots/<%= l.id %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <div class="grid">
         <label>Layout name <input name="name" value="<%= l.name %>" required></label>
+        <label>Location
+          <select name="location_id">
+            <option value="">No location</option>
+            <% for (const loc of locations) { if (loc.active || loc.id === l.location_id) { %>
+              <option value="<%= loc.id %>" <%= loc.id === l.location_id ? 'selected' : '' %>><%= loc.name %><%= loc.active ? '' : ' (inactive)' %></option>
+            <% } } %>
+          </select>
+        </label>
         <label>Reset prefix <input name="prefix" value="Spot"></label>
         <label>Rows <input type="number" name="rows" value="<%= l.rows %>" min="1" max="20" required></label>
         <label>Columns <input type="number" name="cols" value="<%= l.cols %>" min="1" max="20" required></label>

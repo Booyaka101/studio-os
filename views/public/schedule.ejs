@@ -16,6 +16,14 @@
       <option value="<%= i.id %>" <%= filterInstructor === i.id ? 'selected' : '' %>><%= i.name %></option>
     <% } %>
   </select>
+  <% if (locations.length > 1) { %>
+    <select name="location" onchange="this.form.submit()" aria-label="Filter by location">
+      <option value="">All locations</option>
+      <% for (const l of locations) { %>
+        <option value="<%= l.id %>" <%= filterLocation === l.id ? 'selected' : '' %>><%= l.name %></option>
+      <% } %>
+    </select>
+  <% } %>
 </form>
 <% if (!instances.length) { %>
   <article>No upcoming classes match. Check back soon!</article>
@@ -32,6 +40,7 @@
         <strong><%= fmtDt(inst.starts_at, { weekday: undefined, day: undefined, month: undefined }) %></strong>
         · <a href="/class/<%= inst.id %>"><%= inst.class_name %></a>
         <% if (inst.instructor_name) { %><small>with <%= inst.instructor_name %></small><% } %>
+        <% if (inst.location_name) { %><span class="badge badge-muted"><%= inst.location_name %></span><% } %>
       </div>
       <div class="right">
         <% const left = inst.capacity - inst.booked_count; %>

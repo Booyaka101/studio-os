@@ -135,8 +135,11 @@ function dropDropInDue(db, bookingId) {
 
 function loadInstance(db, instanceId) {
   const inst = db.prepare(
-    `SELECT ci.*, ct.credits_required, ct.name AS class_name, ct.drop_in_price_cents
-     FROM class_instances ci JOIN class_types ct ON ct.id = ci.class_type_id
+    `SELECT ci.*, ct.credits_required, ct.name AS class_name, ct.drop_in_price_cents,
+            l.name AS location_name, l.address AS location_address
+     FROM class_instances ci
+     JOIN class_types ct ON ct.id = ci.class_type_id
+     LEFT JOIN locations l ON l.id = ci.location_id
      WHERE ci.id = ?`
   ).get(instanceId);
   if (!inst) throw new BookingError('not_found', 'Class not found');

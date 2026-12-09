@@ -50,11 +50,12 @@ export default function meRoutes(services) {
     const today = localDateStr(tz, nowDate);
     const bookings = db.prepare(
       `SELECT b.*, ci.starts_at, ci.status AS instance_status, ct.name AS class_name,
-              i.name AS instructor_name
+              i.name AS instructor_name, l.name AS location_name, l.address AS location_address
        FROM bookings b
        JOIN class_instances ci ON ci.id = b.class_instance_id
        JOIN class_types ct ON ct.id = ci.class_type_id
        LEFT JOIN instructors i ON i.id = ci.instructor_id
+       LEFT JOIN locations l ON l.id = ci.location_id
        WHERE b.client_id = ? AND b.status IN ('booked','waitlist') AND ci.starts_at >= ?
        ORDER BY ci.starts_at`
     ).all(client.id, nowIso);
@@ -89,11 +90,13 @@ export default function meRoutes(services) {
     const sqlFloor = new Date(nowMs - 2000).toISOString().replace(/\.\d{3}Z$/, 'Z');
     const rows = db.prepare(
       `SELECT b.*, ci.starts_at, ci.duration_min, ci.status AS instance_status, ci.notes,
-              ct.name AS class_name, i.name AS instructor_name
+              ct.name AS class_name, i.name AS instructor_name,
+              l.name AS location_name, l.address AS location_address
        FROM bookings b
        JOIN class_instances ci ON ci.id = b.class_instance_id
        JOIN class_types ct ON ct.id = ci.class_type_id
        LEFT JOIN instructors i ON i.id = ci.instructor_id
+       LEFT JOIN locations l ON l.id = ci.location_id
        WHERE b.client_id = ? AND b.status = 'booked' AND ci.status = 'scheduled' AND ci.starts_at >= ?
        ORDER BY ci.starts_at`
     ).all(client.id, sqlFloor).filter((row) => Date.parse(row.starts_at) >= nowMs);
@@ -120,11 +123,13 @@ export default function meRoutes(services) {
     }
     const row = db.prepare(
       `SELECT b.*, ci.starts_at, ci.duration_min, ci.status AS instance_status, ci.notes,
-              ct.name AS class_name, i.name AS instructor_name
+              ct.name AS class_name, i.name AS instructor_name,
+              l.name AS location_name, l.address AS location_address
        FROM bookings b
        JOIN class_instances ci ON ci.id = b.class_instance_id
        JOIN class_types ct ON ct.id = ci.class_type_id
        LEFT JOIN instructors i ON i.id = ci.instructor_id
+       LEFT JOIN locations l ON l.id = ci.location_id
        WHERE b.id = ?`
     ).get(bookingId);
     if (!row || row.client_id !== client.id || row.status === 'waitlist') {

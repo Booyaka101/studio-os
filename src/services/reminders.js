@@ -52,12 +52,14 @@ export async function runReminders(db, { mailer, baseUrl = '', now } = {}) {
     const rows = db.prepare(
       `SELECT b.*, ci.starts_at, ci.duration_min, ci.status AS instance_status, ci.notes,
               ct.name AS class_name, i.name AS instructor_name,
+              l.name AS location_name, l.address AS location_address,
               c.name AS client_name, c.email AS client_email
        FROM bookings b
        JOIN class_instances ci ON ci.id = b.class_instance_id
        JOIN class_types ct ON ct.id = ci.class_type_id
        JOIN clients c ON c.id = b.client_id
        LEFT JOIN instructors i ON i.id = ci.instructor_id
+       LEFT JOIN locations l ON l.id = ci.location_id
        WHERE b.status = 'booked'
          AND ci.status = 'scheduled'
          AND c.email_reminders = 1

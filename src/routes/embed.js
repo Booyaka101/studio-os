@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { upcomingInstances } from '../services/schedule.js';
+import { listLocations } from '../services/locations.js';
 
 export default function embedRoutes(services) {
   const { db } = services;
@@ -15,16 +16,20 @@ export default function embedRoutes(services) {
   r.get('/schedule', (req, res) => {
     const classTypeId = Number(req.query.type) || null;
     const instructorId = Number(req.query.instructor) || null;
-    const instances = upcomingInstances(db, { days: 14, classTypeId, instructorId });
+    const locationId = Number(req.query.location) || null;
+    const instances = upcomingInstances(db, { days: 14, classTypeId, instructorId, locationId });
     const types = db.prepare('SELECT * FROM class_types WHERE active = 1 ORDER BY name').all();
     const instructors = db.prepare('SELECT * FROM instructors WHERE active = 1 ORDER BY name').all();
+    const locations = listLocations(db, { activeOnly: true });
     res.render('public/embed_schedule', {
       title: 'Schedule',
       instances,
       types,
       instructors,
+      locations,
       filterType: classTypeId,
       filterInstructor: instructorId,
+      filterLocation: locationId,
       baseUrl: services.baseUrl(req),
     });
   });

@@ -26,6 +26,14 @@
           <% } %>
         </select>
       </label>
+      <label>Location
+        <select name="location_id">
+          <option value="">No location</option>
+          <% for (const loc of locations) { %>
+            <option value="<%= loc.id %>"><%= loc.name %></option>
+          <% } %>
+        </select>
+      </label>
     </div>
     <label>Notes <input name="notes"></label>
     <button>Create class</button>
@@ -43,6 +51,7 @@
         <strong><%= fmtDt(inst.starts_at, { weekday: undefined, day: undefined, month: undefined }) %></strong>
         · <a href="/admin/instances/<%= inst.id %>"><%= inst.class_name %></a>
         <% if (inst.instructor_name) { %><small>(<%= inst.instructor_name %>)</small><% } %>
+        <% if (inst.location_name) { %><span class="badge badge-muted"><%= inst.location_name %></span><% } %>
         <% if (inst.status === 'cancelled') { %><mark>cancelled</mark><% } %>
       </div>
       <div class="right">

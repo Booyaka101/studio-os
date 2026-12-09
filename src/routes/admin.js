@@ -9,6 +9,7 @@ import {
   book, cancelBooking, cancelClass, markAttendance, updateInstance, BookingError,
 } from '../services/booking.js';
 import { getInstanceSpotMap } from '../services/spots.js';
+import { listLocations, getLocation } from '../services/locations.js';
 import { importClients, importPasses } from '../services/importer.js';
 import { emails } from '../services/mailer.js';
 import { notifyPromoted, notifyCancelled } from '../services/notify.js';
@@ -26,6 +27,17 @@ export default function adminRoutes(services) {
   const who = (req) => (req.session.userId
     ? (db.prepare('SELECT email FROM users WHERE id = ?').get(req.session.userId) || {}).email || 'staff'
     : 'staff');
+
+  const parseLocationId = (raw) => {
+    if (raw === undefined || raw === null || String(raw).trim() === '') {
+      return { ok: true, locationId: null };
+    }
+    const lid = Number(raw);
+    if (!Number.isInteger(lid) || !getLocation(db, lid)) {
+      return { ok: false, locationId: null };
+    }
+    return { ok: true, locationId: lid };
+  };
 
   // ---------------------------------------------------------------- dashboard
   r.get('/', (req, res) => {
@@ -277,14 +289,16 @@ export default function adminRoutes(services) {
   // ---------------------------------------------------------- weekly rules CRUD
   r.get('/rules', (req, res) => {
     const rules = db.prepare(
-      `SELECT sr.*, ct.name AS class_name, i.name AS instructor_name
+      `SELECT sr.*, ct.name AS class_name, i.name AS instructor_name, l.name AS location_name
        FROM schedule_rules sr JOIN class_types ct ON ct.id = sr.class_type_id
        LEFT JOIN instructors i ON i.id = sr.instructor_id
+       LEFT JOIN locations l ON l.id = sr.location_id
        ORDER BY sr.weekday, sr.start_time`
     ).all();
     const types = db.prepare('SELECT * FROM class_types WHERE active = 1 ORDER BY name').all();
     const instructors = db.prepare('SELECT * FROM instructors WHERE active = 1 ORDER BY name').all();
-    res.render('admin/rules', { title: 'Weekly schedule rules', rules, types, instructors });
+    const locations = listLocations(db);
+    res.render('admin/rules', { title: 'Weekly schedule rules', rules, types, instructors, locations });
   });
 
   r.post('/rules', (req, res) => {
@@ -293,13 +307,18 @@ export default function adminRoutes(services) {
       req.session.flash = 'Start time must be HH:MM.';
       return res.redirect('/admin/rules');
     }
+    const loc = parseLocationId(b.location_id);
+    if (!loc.ok) {
+      req.session.flash = 'Selected location not found.';
+      return res.redirect('/admin/rules');
+    }
     db.prepare(
-      'INSERT INTO schedule_rules (class_type_id, instructor_id, weekday, start_time, capacity_override, active_from, active_until) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      'INSERT INTO schedule_rules (class_type_id, instructor_id, weekday, start_time, capacity_override, active_from, active_until, location_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     ).run(Number(b.class_type_id), Number(b.instructor_id) || null, Number(b.weekday),
-      b.start_time, Number(b.capacity_override) || null, b.active_from || null, b.active_until || null);
+      b.start_time, Number(b.capacity_override) || null, b.active_from || null, b.active_until || null, loc.locationId);
     const created = generateInstances(db);
     audit(db, who(req), 'rule_create', `generated:${created}`);
-    req.session.flash = `Rule created — ${created} class instances materialized.`;
+    req.session.flash = `Rule created - ${created} class instances materialized.`;
     res.redirect('/admin/rules');
   });
 
@@ -329,6 +348,11 @@ export default function adminRoutes(services) {
         req.session.flash = 'Capacity override must be a whole number, at least 1.';
         return res.redirect('/admin/rules');
       }
+      const loc = parseLocationId(b.location_id);
+      if (!loc.ok) {
+        req.session.flash = 'Selected location not found.';
+        return res.redirect('/admin/rules');
+      }
       const effectiveCapacity = (ruleId) => db.prepare(
         `SELECT COALESCE(sr.capacity_override, ct.capacity) FROM schedule_rules sr
          JOIN class_types ct ON ct.id = sr.class_type_id WHERE sr.id = ?`
@@ -336,10 +360,10 @@ export default function adminRoutes(services) {
       const before = effectiveCapacity(req.params.id);
       db.transaction(() => {
         db.prepare(
-          'UPDATE schedule_rules SET class_type_id=?, instructor_id=?, weekday=?, start_time=?, capacity_override=?, active_from=?, active_until=? WHERE id=?'
+          'UPDATE schedule_rules SET class_type_id=?, instructor_id=?, weekday=?, start_time=?, capacity_override=?, active_from=?, active_until=?, location_id=? WHERE id=?'
         ).run(Number(b.class_type_id), Number(b.instructor_id) || null, Number(b.weekday),
           b.start_time, override, b.active_from || null,
-          b.active_until || null, req.params.id);
+          b.active_until || null, loc.locationId, req.params.id);
         dropUnbookedFutureInstances(req.params.id);
         generateInstances(db);
       })();
@@ -371,7 +395,8 @@ export default function adminRoutes(services) {
     const types = db.prepare('SELECT * FROM class_types WHERE active = 1 ORDER BY name').all();
     const instructors = db.prepare('SELECT * FROM instructors WHERE active = 1 ORDER BY name').all();
     const layouts = db.prepare('SELECT * FROM spot_layouts WHERE active = 1 ORDER BY name').all();
-    res.render('admin/schedule', { title: 'Schedule', instances, types, instructors, layouts });
+    const locations = listLocations(db, { activeOnly: true });
+    res.render('admin/schedule', { title: 'Schedule', instances, types, instructors, layouts, locations });
   });
 
   // one-off class instance
@@ -381,6 +406,11 @@ export default function adminRoutes(services) {
     const type = db.prepare('SELECT * FROM class_types WHERE id = ?').get(Number(b.class_type_id));
     if (!type || !/^\d{4}-\d{2}-\d{2}$/.test(b.date || '') || !/^\d{2}:\d{2}$/.test(b.time || '')) {
       req.session.flash = 'Class type, date (YYYY-MM-DD) and time (HH:MM) are required.';
+      return res.redirect('/admin/schedule');
+    }
+    const loc = parseLocationId(b.location_id);
+    if (!loc.ok) {
+      req.session.flash = 'Selected location not found.';
       return res.redirect('/admin/schedule');
     }
     let spotLayoutId = type.spot_layout_id ?? null;
@@ -398,9 +428,9 @@ export default function adminRoutes(services) {
     const [hh, mm] = b.time.split(':').map(Number);
     const startsAt = zonedToUtc(tz, y, m, d, hh, mm).toISOString().replace(/\.\d{3}Z$/, 'Z');
     db.prepare(
-      "INSERT INTO class_instances (class_type_id, instructor_id, starts_at, duration_min, capacity, status, notes, spot_layout_id) VALUES (?, ?, ?, ?, ?, 'scheduled', ?, ?)"
+      "INSERT INTO class_instances (class_type_id, instructor_id, starts_at, duration_min, capacity, status, notes, spot_layout_id, location_id) VALUES (?, ?, ?, ?, ?, 'scheduled', ?, ?, ?)"
     ).run(type.id, Number(b.instructor_id) || null, startsAt, type.duration_min,
-      Number(b.capacity) || type.capacity, b.notes || '', spotLayoutId);
+      Number(b.capacity) || type.capacity, b.notes || '', spotLayoutId, loc.locationId);
     audit(db, who(req), 'instance_create', startsAt);
     req.session.flash = 'One-off class created.';
     res.redirect('/admin/schedule');
@@ -433,9 +463,12 @@ export default function adminRoutes(services) {
   // ------------------------------------------------------------------ roster
   r.get('/instances/:id', (req, res) => {
     const inst = db.prepare(
-      `SELECT ci.*, ct.name AS class_name, ct.credits_required, i.name AS instructor_name
+      `SELECT ci.*, ct.name AS class_name, ct.credits_required, i.name AS instructor_name,
+              l.name AS location_name, l.address AS location_address
        FROM class_instances ci JOIN class_types ct ON ct.id = ci.class_type_id
-       LEFT JOIN instructors i ON i.id = ci.instructor_id WHERE ci.id = ?`
+       LEFT JOIN instructors i ON i.id = ci.instructor_id
+       LEFT JOIN locations l ON l.id = ci.location_id
+       WHERE ci.id = ?`
     ).get(req.params.id);
     if (!inst) return res.status(404).render('error', { title: 'Not found', message: 'Class not found.' });
     const roster = db.prepare(

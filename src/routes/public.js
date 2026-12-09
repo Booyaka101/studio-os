@@ -4,6 +4,7 @@ import { getSetting, audit } from '../db/index.js';
 import { upcomingInstances } from '../services/schedule.js';
 import { book, resolvePayment, BookingError } from '../services/booking.js';
 import { getInstanceSpotMap } from '../services/spots.js';
+import { listLocations } from '../services/locations.js';
 import { isEligibleForIntro, validatePromo } from '../services/commerce.js';
 import { makeMagicToken } from '../services/auth.js';
 import { emails } from '../services/mailer.js';
@@ -27,11 +28,13 @@ function loadInstanceFull(db, id) {
   return db.prepare(
     `SELECT ci.*, ct.name AS class_name, ct.description AS class_description, ct.color,
             ct.credits_required, ct.drop_in_price_cents, i.name AS instructor_name,
+            l.name AS location_name, l.address AS location_address,
             (SELECT COUNT(*) FROM bookings b WHERE b.class_instance_id = ci.id
                AND b.status IN ('booked','attended','no_show')) AS booked_count
      FROM class_instances ci
      JOIN class_types ct ON ct.id = ci.class_type_id
      LEFT JOIN instructors i ON i.id = ci.instructor_id
+     LEFT JOIN locations l ON l.id = ci.location_id
      WHERE ci.id = ?`
   ).get(id);
 }
@@ -44,12 +47,14 @@ export default function publicRoutes(services) {
   r.get('/', (req, res) => {
     const classTypeId = Number(req.query.type) || null;
     const instructorId = Number(req.query.instructor) || null;
-    const instances = upcomingInstances(db, { days: 14, classTypeId, instructorId });
+    const locationId = Number(req.query.location) || null;
+    const instances = upcomingInstances(db, { days: 14, classTypeId, instructorId, locationId });
     const types = db.prepare('SELECT * FROM class_types WHERE active = 1 ORDER BY name').all();
     const instructors = db.prepare('SELECT * FROM instructors WHERE active = 1 ORDER BY name').all();
+    const locations = listLocations(db, { activeOnly: true });
     res.render('public/schedule', {
-      title: 'Schedule', instances, types, instructors,
-      filterType: classTypeId, filterInstructor: instructorId,
+      title: 'Schedule', instances, types, instructors, locations,
+      filterType: classTypeId, filterInstructor: instructorId, filterLocation: locationId,
     });
   });
 

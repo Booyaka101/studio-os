@@ -3,6 +3,7 @@
   <h3><%= inst.class_name %> roster</h3>
   <p><%= fmtDt(inst.starts_at) %> · <%= roster.length %>/<%= inst.capacity %> booked
      <% if (inst.instructor_name) { %> · <%= inst.instructor_name %><% } %>
+     <% if (inst.location_name) { %> · <span class="badge badge-muted"><%= inst.location_name %></span><% } %>
      <% if (inst.status === 'cancelled') { %> · <mark>CANCELLED</mark><% } %></p>
 </hgroup>
 <% if (inst.notes) { %><p><small><%= inst.notes %></small></p><% } %>

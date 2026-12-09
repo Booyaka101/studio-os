@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAdmin } from '../services/auth.js';
 import { audit } from '../db/index.js';
 import { buildDefaultSpots, parseSpots } from '../services/spots.js';
+import { listLocations, getLocation } from '../services/locations.js';
 
 export default function adminSpotsRoutes(services) {
   const { db } = services;
@@ -12,8 +13,24 @@ export default function adminSpotsRoutes(services) {
     ? (db.prepare('SELECT email FROM users WHERE id = ?').get(req.session.userId) || {}).email || 'staff'
     : 'staff');
 
+  const parseLocationId = (raw) => {
+    if (raw === undefined || raw === null || String(raw).trim() === '') {
+      return { ok: true, locationId: null };
+    }
+    const lid = Number(raw);
+    if (!Number.isInteger(lid) || !getLocation(db, lid)) {
+      return { ok: false, locationId: null };
+    }
+    return { ok: true, locationId: lid };
+  };
+
   r.get('/', (req, res) => {
-    const rows = db.prepare('SELECT * FROM spot_layouts ORDER BY active DESC, name, id').all();
+    const rows = db.prepare(
+      `SELECT sl.*, l.name AS location_name
+       FROM spot_layouts sl
+       LEFT JOIN locations l ON l.id = sl.location_id
+       ORDER BY sl.active DESC, sl.name, sl.id`
+    ).all();
     const layouts = rows.map((l) => {
       const cells = parseSpots(l);
       return {
@@ -22,7 +39,8 @@ export default function adminSpotsRoutes(services) {
         activeCount: cells.filter((c) => c.active).length,
       };
     });
-    res.render('admin/spots', { title: 'Spot layouts', layouts });
+    const locations = listLocations(db);
+    res.render('admin/spots', { title: 'Spot layouts', layouts, locations });
   });
 
   r.post('/', (req, res) => {
@@ -40,11 +58,16 @@ export default function adminSpotsRoutes(services) {
       req.session.flash = 'Rows and columns must be whole numbers between 1 and 20.';
       return res.redirect('/admin/spots');
     }
+    const loc = parseLocationId(b.location_id);
+    if (!loc.ok) {
+      req.session.flash = 'Selected location not found.';
+      return res.redirect('/admin/spots');
+    }
 
     const cells = buildDefaultSpots(rows, cols, prefix);
     const info = db.prepare(
-      'INSERT INTO spot_layouts (name, rows, cols, spots_json) VALUES (?, ?, ?, ?)'
-    ).run(name, rows, cols, JSON.stringify(cells));
+      'INSERT INTO spot_layouts (name, rows, cols, spots_json, location_id) VALUES (?, ?, ?, ?, ?)'
+    ).run(name, rows, cols, JSON.stringify(cells), loc.locationId);
     audit(db, who(req), 'spot_layout_create', `spot_layout:${info.lastInsertRowid} ${name}`);
     req.session.flash = `Spot layout "${name}" created.`;
     res.redirect('/admin/spots');
@@ -75,6 +98,11 @@ export default function adminSpotsRoutes(services) {
     }
     if (!Number.isInteger(rows) || rows < 1 || rows > 20 || !Number.isInteger(cols) || cols < 1 || cols > 20) {
       req.session.flash = 'Rows and columns must be whole numbers between 1 and 20.';
+      return res.redirect('/admin/spots');
+    }
+    const loc = parseLocationId(b.location_id);
+    if (!loc.ok) {
+      req.session.flash = 'Selected location not found.';
       return res.redirect('/admin/spots');
     }
 
@@ -122,8 +150,8 @@ export default function adminSpotsRoutes(services) {
     }
 
     db.prepare(
-      'UPDATE spot_layouts SET name = ?, rows = ?, cols = ?, spots_json = ? WHERE id = ?'
-    ).run(name, rows, cols, JSON.stringify(cells), existing.id);
+      'UPDATE spot_layouts SET name = ?, rows = ?, cols = ?, spots_json = ?, location_id = ? WHERE id = ?'
+    ).run(name, rows, cols, JSON.stringify(cells), loc.locationId, existing.id);
     audit(db, who(req), 'spot_layout_update', `spot_layout:${existing.id}`);
     req.session.flash = b.action === 'regenerate' ? 'Spot grid reset with prefix.' : 'Spot layout updated.';
     res.redirect('/admin/spots');

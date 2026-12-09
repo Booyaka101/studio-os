@@ -4,6 +4,12 @@
     <h2><%= inst.class_name %></h2>
     <p><%= fmtDt(inst.starts_at) %> · <%= inst.duration_min %> min<% if (inst.instructor_name) { %> · <%= inst.instructor_name %><% } %></p>
   </hgroup>
+  <% if (inst.location_name || inst.location_address) { %>
+    <p>
+      <% if (inst.location_name) { %><span class="badge badge-muted"><%= inst.location_name %></span><% } %>
+      <% if (inst.location_address) { %><small><%= inst.location_address %></small><% } %>
+    </p>
+  <% } %>
   <% if (inst.class_description) { %><p><%= inst.class_description %></p><% } %>
   <p>
     <% const left = inst.capacity - inst.booked_count; %>

@@ -42,6 +42,8 @@ export function instanceFromBookingRow(row) {
     instructor_name: row.instructor_name,
     notes: row.notes,
     status: row.instance_status || 'scheduled',
+    location_name: row.location_name || null,
+    location_address: row.location_address || null,
   };
 }
 
@@ -111,6 +113,12 @@ function buildVEventLines({
   if (instance.instructor_name) descParts.push(`Instructor: ${instance.instructor_name}`);
   if (instance.notes) descParts.push(instance.notes);
 
+  const locName = String(instance?.location_name || '').trim();
+  const locAddress = String(instance?.location_address || '').trim();
+  const locationValue = (locName && locAddress)
+    ? `${locName}, ${locAddress}`
+    : (locName || locAddress || studio);
+
   const lines = [
     'BEGIN:VEVENT',
     `UID:${bookingUid({ instanceId: instance.id, clientId: client.id, hostname })}`,
@@ -121,7 +129,7 @@ function buildVEventLines({
     `STATUS:${cancelled ? 'CANCELLED' : 'CONFIRMED'}`,
     `SUMMARY:${escapeIcsText(instance.class_name)}`,
     `DESCRIPTION:${escapeIcsText(descParts.join('\n'))}`,
-    `LOCATION:${escapeIcsText(studio)}`,
+    `LOCATION:${escapeIcsText(locationValue)}`,
   ];
 
   if (organizerEmail) {

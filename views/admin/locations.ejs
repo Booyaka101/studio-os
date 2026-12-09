@@ -1,0 +1,41 @@
+<%- include('../partials/head') %>
+<h3>Locations</h3>
+<p><small>Manage studio branches or rooms. Single-location studios can leave classes unassigned.</small></p>
+<details open>
+  <summary role="button" class="outline">Add location</summary>
+  <form method="post" action="/admin/locations"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="grid">
+      <label>Name <input name="name" required maxlength="120" placeholder="Central Studio"></label>
+      <label>Address <input name="address" maxlength="300" placeholder="123 Queen's Road Central"></label>
+      <label>Timezone (optional) <input name="timezone" maxlength="80" placeholder="<%= settings.timezone || 'Asia/Hong_Kong' %>"></label>
+    </div>
+    <button type="submit">Add location</button>
+  </form>
+</details>
+
+<% if (!locations.length) { %>
+  <p>No locations yet.</p>
+<% } else { %>
+  <% for (const loc of locations) { %>
+    <details>
+      <summary>
+        <strong><%= loc.name %></strong>
+        <% if (loc.address) { %> · <small><%= loc.address %></small><% } %>
+        <% if (loc.timezone) { %> · <small><%= loc.timezone %></small><% } %>
+        <%= loc.active ? '' : ' · INACTIVE' %>
+      </summary>
+      <form method="post" action="/admin/locations/<%= loc.id %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <div class="grid">
+          <label>Name <input name="name" value="<%= loc.name %>" required maxlength="120"></label>
+          <label>Address <input name="address" value="<%= loc.address %>" maxlength="300"></label>
+          <label>Timezone (optional) <input name="timezone" value="<%= loc.timezone %>" maxlength="80" placeholder="<%= settings.timezone || 'Asia/Hong_Kong' %>"></label>
+        </div>
+        <div class="grid">
+          <button type="submit">Save</button>
+          <button type="submit" name="action" value="toggle" class="outline secondary"><%= loc.active ? 'Deactivate' : 'Reactivate' %></button>
+        </div>
+      </form>
+    </details>
+  <% } %>
+<% } %>
+<%- include('../partials/foot') %>
