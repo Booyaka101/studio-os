@@ -128,7 +128,7 @@ export function cancelWorkshopRegistration(db, regId, { nowIso } = {}) {
     ).run(now, regId);
 
     let promoted = null;
-    if (wasOccupying && workshop) {
+    if (wasOccupying && workshop && Date.parse(workshop.starts_at) > Date.parse(now)) {
       const occupied = db.prepare(
         "SELECT COUNT(*) AS c FROM workshop_registrations WHERE workshop_id = ? AND status IN ('registered', 'attended')"
       ).get(workshop.id).c;
@@ -175,6 +175,25 @@ export function markWorkshopRegistration(db, regId, { status, paymentStatus } = 
       const res = cancelWorkshopRegistration(db, regId, { nowIso: utcNow() });
       promoted = res.promoted;
     } else if (status && status !== reg.status) {
+      if (reg.status === 'cancelled') {
+        const dup = db.prepare(
+          "SELECT id FROM workshop_registrations WHERE workshop_id = ? AND client_id = ? AND status != 'cancelled' AND id != ?"
+        ).get(reg.workshop_id, reg.client_id, reg.id);
+        if (dup) {
+          throw new WorkshopError('already_registered', 'Client already has an active registration for this workshop.');
+        }
+      }
+      const wasOccupying = reg.status === 'registered' || reg.status === 'attended';
+      const willOccupy = status === 'registered' || status === 'attended';
+      if (!wasOccupying && willOccupy) {
+        const workshop = getWorkshop(db, reg.workshop_id);
+        const occupied = db.prepare(
+          "SELECT COUNT(*) AS c FROM workshop_registrations WHERE workshop_id = ? AND status IN ('registered', 'attended')"
+        ).get(reg.workshop_id).c;
+        if (workshop && occupied >= workshop.capacity) {
+          throw new WorkshopError('full', 'Workshop is at full capacity.');
+        }
+      }
       db.prepare(
         "UPDATE workshop_registrations SET status = ?, cancelled_at = CASE WHEN ? = 'cancelled' THEN COALESCE(cancelled_at, ?) ELSE NULL END WHERE id = ?"
       ).run(status, status, utcNow(), regId);

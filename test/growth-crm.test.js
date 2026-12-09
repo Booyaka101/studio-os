@@ -280,6 +280,21 @@ test('referrals: code generation, self-referral blocked, /me display, and single
 
   const jo = db.prepare('SELECT * FROM clients WHERE email = ?').get('jo@t.test');
   assert.equal(jo.referred_by_client_id, referrerId);
+  const pendingRef = db.prepare('SELECT * FROM referrals WHERE referred_client_id = ?').get(jo.id);
+  assert.equal(pendingRef.status, 'pending', 'unpaid drop-in does not reward referral before payment settles');
+  assert.equal(
+    db.prepare("SELECT COUNT(*) c FROM passes WHERE client_id = ? AND name = 'Referral bonus'").get(referrerId).c,
+    0
+  );
+
+  // Admin marks Jo's drop-in payment paid -> referral is rewarded (+1 credit)
+  const joPay = db.prepare("SELECT * FROM payments WHERE client_id = ? AND status = 'pending'").get(jo.id);
+  assert.ok(joPay);
+  const admin = request.agent(app);
+  await loginAs(admin, 'owner@test.test', 'password123');
+  const payCsrf = await csrfToken(admin, `/admin/clients/${jo.id}`);
+  await admin.post(`/admin/payments/${joPay.id}/paid`).type('form').send({ method: 'cash', _csrf: payCsrf });
+
   const refRow = db.prepare('SELECT * FROM referrals WHERE referred_client_id = ?').get(jo.id);
   assert.equal(refRow.status, 'rewarded');
   assert.ok(refRow.rewarded_at);

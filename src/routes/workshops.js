@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import { marked } from 'marked';
 import { getSetting, audit } from '../db/index.js';
-import { getWorkshop, listWorkshops, registerWorkshop, WorkshopError } from '../services/workshops.js';
+import { getWorkshop, listWorkshops, registerWorkshop, cancelWorkshopRegistration, WorkshopError } from '../services/workshops.js';
 import { makeMagicToken } from '../services/auth.js';
 import { emails } from '../services/mailer.js';
 import { isEmail } from '../lib/email.js';
 import { buildWorkshopIcs } from '../lib/ics.js';
-import { withBrandedHtml } from '../lib/branding.js';
+import { withBrandedHtml, renderSafeMarkdown } from '../lib/branding.js';
 import { resolveNow } from '../lib/time.js';
 
 function findOrCreateClient(db, name, email) {
@@ -61,7 +61,7 @@ export default function workshopsRoutes(services) {
       workshop,
       full,
       past,
-      waiverHtml: marked.parse(getSetting(db, 'waiver_markdown', '')),
+      waiverHtml: renderSafeMarkdown(getSetting(db, 'waiver_markdown', ''), marked.parse),
       error: null,
       form: {},
     });
@@ -83,7 +83,7 @@ export default function workshopsRoutes(services) {
       workshop,
       full: workshop.registered_count >= workshop.capacity,
       past,
-      waiverHtml: marked.parse(getSetting(db, 'waiver_markdown', '')),
+      waiverHtml: renderSafeMarkdown(getSetting(db, 'waiver_markdown', ''), marked.parse),
       error,
       form: { name, email, pay_mode },
     });
@@ -126,7 +126,9 @@ export default function workshopsRoutes(services) {
             currency: getSetting(db, 'currency', 'HKD'),
           });
         } catch (err) {
-          return next(err);
+          cancelWorkshopRegistration(db, result.registration.id, { nowIso });
+          audit(db, result.client.email, 'workshop_checkout_failed', `workshop:${workshop.id} reg:${result.registration.id}`);
+          return renderErr('Could not start online payment. Please try again or pay at the studio.', 502);
         }
       }
 

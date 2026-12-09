@@ -4,7 +4,7 @@
 // capacity checks and credit movements are atomic.
 
 import { getSetting } from '../db/index.js';
-import { localDateStr, hoursBetween, addDays } from '../lib/time.js';
+import { localDateStr, hoursBetween, addDays, utcNow } from '../lib/time.js';
 import { getInstanceSpotMap, firstAvailableSpot } from './spots.js';
 import { assessFee, waivePendingBookingFee } from './fees.js';
 
@@ -65,7 +65,7 @@ function addMonths(dateStr, n) {
  */
 export function resolvePayment(db, clientId, instance, { now } = {}) {
   const tz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
-  const nowIso = now || new Date().toISOString();
+  const nowIso = now || utcNow();
   const today = localDateStr(tz, nowIso);
   const classDay = localDateStr(tz, instance.starts_at);
   const creditsNeeded = instance.credits_required ?? 1;
@@ -155,11 +155,11 @@ function loadInstance(db, instanceId) {
  * Returns the booking row plus { waitlisted: bool, paymentId }.
  */
 export function book(db, clientId, instanceId, options = {}) {
-  const nowIso = options.now || new Date().toISOString();
+  const nowIso = options.now || utcNow();
   return db.transaction(() => {
     const inst = loadInstance(db, instanceId);
     if (inst.status !== 'scheduled') throw new BookingError('class_cancelled', 'Class is cancelled');
-    if (!options.allowPast && inst.starts_at <= nowIso) {
+    if (!options.allowPast && Date.parse(inst.starts_at) <= Date.parse(nowIso)) {
       throw new BookingError('in_past', 'Class has already started');
     }
     const dup = db.prepare(
@@ -178,14 +178,16 @@ export function book(db, clientId, instanceId, options = {}) {
       }
     }
 
-    const full = bookedCount(db, instanceId) >= inst.capacity;
+    const spotMap = inst.spot_layout_id ? getInstanceSpotMap(db, instanceId) : null;
+    const activeSpots = spotMap ? spotMap.cells.filter((c) => c.active) : null;
+    const effectiveCapacity = activeSpots ? Math.min(inst.capacity, activeSpots.length) : inst.capacity;
+    const full = bookedCount(db, instanceId) >= effectiveCapacity;
     const status = full ? 'waitlist' : 'booked';
     let spotLabel = null;
     if (status === 'booked' && inst.spot_layout_id) {
       const hasExplicitSpot = options.spotLabel !== undefined && options.spotLabel !== null && options.spotLabel !== '';
       if (hasExplicitSpot) {
         const requested = String(options.spotLabel).trim();
-        const spotMap = getInstanceSpotMap(db, instanceId);
         const cell = spotMap && spotMap.cells.find((c) => c.active && c.label === requested);
         if (!cell) {
           throw new BookingError('invalid_spot', 'Selected spot is not valid for this class');
@@ -195,7 +197,7 @@ export function book(db, clientId, instanceId, options = {}) {
         }
         spotLabel = cell.label;
       } else {
-        spotLabel = firstAvailableSpot(db, instanceId);
+        spotLabel = spotMap ? (spotMap.availableLabels[0] ?? null) : firstAvailableSpot(db, instanceId);
         if (!spotLabel) {
           throw new BookingError('spot_taken', 'That spot was just taken. Please pick another.');
         }
@@ -260,7 +262,7 @@ function promoteNext(db, inst, nowIso) {
  * Returns { booking, refunded, late, promoted } (promoted = booking row or null).
  */
 export function cancelBooking(db, bookingId, options = {}) {
-  const nowIso = options.now || new Date().toISOString();
+  const nowIso = options.now || utcNow();
   return db.transaction(() => {
     const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
     if (!booking) throw new BookingError('not_found', 'Booking not found');
@@ -268,7 +270,7 @@ export function cancelBooking(db, bookingId, options = {}) {
       throw new BookingError('not_cancellable', `Cannot cancel a ${booking.status} booking`);
     }
     const inst = loadInstance(db, booking.class_instance_id);
-    const started = inst.starts_at <= nowIso;
+    const started = Date.parse(inst.starts_at) <= Date.parse(nowIso);
     if (started && !options.allowPast) throw new BookingError('in_past', 'Class has already started');
     const windowHours = Number(getSetting(db, 'cancellation_window_hours', '12'));
     const policy = getSetting(db, 'late_cancel_policy', 'forfeit');
@@ -321,7 +323,7 @@ export function cancelBooking(db, bookingId, options = {}) {
  * booked count cancels nobody. Returns { instance, promoted } (promoted = rows).
  */
 export function updateInstance(db, instanceId, changes, options = {}) {
-  const nowIso = options.now || new Date().toISOString();
+  const nowIso = options.now || utcNow();
   return db.transaction(() => {
     const inst = { ...loadInstance(db, instanceId), ...changes };
     if (!Number.isInteger(inst.capacity) || inst.capacity < 1) {
@@ -330,7 +332,7 @@ export function updateInstance(db, instanceId, changes, options = {}) {
     db.prepare('UPDATE class_instances SET capacity = ?, instructor_id = ?, notes = ? WHERE id = ?')
       .run(inst.capacity, inst.instructor_id, inst.notes, instanceId);
     const promoted = [];
-    if (inst.status === 'scheduled' && inst.starts_at > nowIso) {
+    if (inst.status === 'scheduled' && Date.parse(inst.starts_at) > Date.parse(nowIso)) {
       while (bookedCount(db, instanceId) < inst.capacity) {
         const next = promoteNext(db, inst, nowIso);
         if (!next) break;
@@ -369,7 +371,7 @@ export function markAttendance(db, bookingId, status) {
  * mark the instance cancelled. Returns affected bookings for notification.
  */
 export function cancelClass(db, instanceId, options = {}) {
-  const nowIso = options.now || new Date().toISOString();
+  const nowIso = options.now || utcNow();
   return db.transaction(() => {
     const inst = loadInstance(db, instanceId);
     if (inst.status === 'cancelled') throw new BookingError('already_cancelled', 'Class already cancelled');

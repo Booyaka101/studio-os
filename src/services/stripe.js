@@ -356,11 +356,38 @@ export function fulfillCheckoutSession(db, session) {
       const giftCardId = Number(meta.gift_card_id) || null;
       const giftCardAppliedCents = Math.max(0, Number(meta.gift_card_applied_cents) || 0);
       if (giftCardId && giftCardAppliedCents > 0) {
-        redeemGiftCard(db, giftCardId, {
-          clientId: client.id,
-          amountCents: giftCardAppliedCents,
-          reference: `pack:${product.name}`,
-        });
+        try {
+          redeemGiftCard(db, giftCardId, {
+            clientId: client.id,
+            amountCents: giftCardAppliedCents,
+            reference: `pack:${product.name}`,
+          });
+        } catch (err) {
+          db.prepare(
+            `INSERT INTO payments (client_id, amount_cents, currency, method, reference, what, status, stripe_session_id, promo_code_id, discount_cents)
+             VALUES (?, ?, ?, 'stripe', ?, 'pack', 'paid', ?, ?, ?)`
+          ).run(
+            client.id,
+            amount,
+            currency,
+            `${product.name} (gift card conflict - needs review)`,
+            session.id,
+            promoId,
+            discountCents,
+          );
+          audit(
+            db,
+            'stripe-webhook',
+            'gift_card_conflict',
+            `client:${client.id} product:${product.id} gift_card:${giftCardId} session:${session.id}`,
+          );
+          return {
+            fulfilled: false,
+            reason: 'gift_card_conflict',
+            clientId: client.id,
+            needsReview: true,
+          };
+        }
       }
       const tz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
       const expiresOn = product.validity_days
@@ -373,7 +400,12 @@ export function fulfillCheckoutSession(db, session) {
         `INSERT INTO payments (client_id, amount_cents, currency, method, reference, what, status, stripe_session_id, promo_code_id, discount_cents)
          VALUES (?, ?, ?, 'stripe', ?, 'pack', 'paid', ?, ?, ?)`
       ).run(client.id, amount, currency, product.name, session.id, promoId, discountCents);
-      if (promoId) redeemPromo(db, promoId);
+      if (promoId) {
+        const redeemed = redeemPromo(db, promoId);
+        if (!redeemed) {
+          audit(db, 'stripe-webhook', 'promo_limit_exceeded', `promo:${promoId} client:${client.id} session:${session.id}`);
+        }
+      }
       rewardReferralIfEligible(db, client.id);
       audit(db, 'stripe-webhook', 'pack_fulfilled', `client:${client.id} product:${product.id}`);
       return { fulfilled: true, kind: 'pack', clientId: client.id };
@@ -394,7 +426,12 @@ export function fulfillCheckoutSession(db, session) {
         `INSERT INTO payments (client_id, amount_cents, currency, method, reference, what, status, stripe_session_id, promo_code_id, discount_cents)
          VALUES (?, ?, ?, 'stripe', ?, 'membership', 'paid', ?, ?, ?)`
       ).run(client.id, amount, currency, plan.name, session.id, promoId, discountCents);
-      if (promoId) redeemPromo(db, promoId);
+      if (promoId) {
+        const redeemed = redeemPromo(db, promoId);
+        if (!redeemed) {
+          audit(db, 'stripe-webhook', 'promo_limit_exceeded', `promo:${promoId} client:${client.id} session:${session.id}`);
+        }
+      }
       rewardReferralIfEligible(db, client.id);
       audit(db, 'stripe-webhook', 'membership_fulfilled', `client:${client.id} plan:${plan.id}`);
       return { fulfilled: true, kind: 'membership', clientId: client.id };
@@ -402,9 +439,10 @@ export function fulfillCheckoutSession(db, session) {
 
     if (meta.kind === 'drop_in') {
       // Pay-online for a drop-in booking: mark the pending payment paid.
-      const payment = db.prepare(
-        "SELECT * FROM payments WHERE id = ? AND status = 'pending'"
-      ).get(Number(meta.payment_id));
+      const paymentId = Number(meta.payment_id);
+      const payment = paymentId
+        ? db.prepare("SELECT * FROM payments WHERE id = ? AND status = 'pending'").get(paymentId)
+        : null;
       if (payment) {
         const effectivePromoId = promoId || payment.promo_code_id || null;
         db.prepare(
@@ -425,12 +463,35 @@ export function fulfillCheckoutSession(db, session) {
         if (payment.booking_id) {
           db.prepare("UPDATE bookings SET paid_with = 'drop_in_online' WHERE id = ?").run(payment.booking_id);
         }
-        if (effectivePromoId) redeemPromo(db, effectivePromoId);
+        if (effectivePromoId) {
+          const redeemed = redeemPromo(db, effectivePromoId);
+          if (!redeemed) {
+            audit(db, 'stripe-webhook', 'promo_limit_exceeded', `promo:${effectivePromoId} payment:${payment.id} session:${session.id}`);
+          }
+        }
         rewardReferralIfEligible(db, payment.client_id);
         audit(db, 'stripe-webhook', 'drop_in_paid', `payment:${payment.id}`);
         return { fulfilled: true, kind: 'drop_in', clientId: payment.client_id };
       }
-      return { fulfilled: false, reason: 'payment_not_found' };
+      db.prepare(
+        `INSERT INTO payments (client_id, amount_cents, currency, method, reference, what, status, stripe_session_id, promo_code_id, discount_cents)
+         VALUES (?, ?, ?, 'stripe', ?, 'drop_in', 'paid', ?, ?, ?)`
+      ).run(
+        client.id,
+        amount,
+        currency,
+        'Drop-in (paid after cancellation - refund/credit)',
+        session.id,
+        promoId,
+        discountCents,
+      );
+      audit(
+        db,
+        'stripe-webhook',
+        'drop_in_paid_after_cancel',
+        `client:${client.id} payment:${meta.payment_id || 'missing'} session:${session.id}`,
+      );
+      return { fulfilled: true, kind: 'drop_in_orphaned', clientId: client.id, needsRefund: true };
     }
 
     if (meta.kind === 'fee') {

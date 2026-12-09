@@ -210,18 +210,15 @@ test('registerWorkshop enforces active/past/duplicate, free comp default, and FI
 
 test('markWorkshopRegistration updates status and payment_status and triggers FIFO promotion on cancel', () => {
   const db = testDb();
-  const nowIso = '2026-06-01T10:00:00Z';
   const c1 = makeClient(db, { email: 'm1@t.test' });
   const c2 = makeClient(db, { email: 'm2@t.test' });
   const wid = makeWorkshop(db, {
-    starts_at: '2026-06-10T10:00:00Z',
-    ends_at: '2026-06-10T14:00:00Z',
     capacity: 1,
     price_cents: 25000,
   });
 
-  const reg1 = registerWorkshop(db, c1, wid, { nowIso });
-  const reg2 = registerWorkshop(db, c2, wid, { nowIso });
+  const reg1 = registerWorkshop(db, c1, wid);
+  const reg2 = registerWorkshop(db, c2, wid);
   assert.equal(reg1.registration.payment_status, 'pending');
 
   const marked = markWorkshopRegistration(db, reg1.registration.id, { status: 'attended', paymentStatus: 'paid' });

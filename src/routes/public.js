@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { marked } from 'marked';
 import { getSetting, audit } from '../db/index.js';
 import { upcomingInstances } from '../services/schedule.js';
-import { book, resolvePayment, BookingError } from '../services/booking.js';
+import { book, cancelBooking, resolvePayment, BookingError } from '../services/booking.js';
 import { getInstanceSpotMap } from '../services/spots.js';
 import { listLocations } from '../services/locations.js';
 import { isEligibleForIntro, validatePromo, redeemPromo } from '../services/commerce.js';
@@ -13,7 +13,7 @@ import { makeMagicToken } from '../services/auth.js';
 import { emails } from '../services/mailer.js';
 import { isEmail } from '../lib/email.js';
 import { buildBookingIcs } from '../lib/ics.js';
-import { withBrandedHtml } from '../lib/branding.js';
+import { withBrandedHtml, renderSafeMarkdown } from '../lib/branding.js';
 
 function findOrCreateClient(db, name, email) {
   const cleanEmail = String(email || '').trim().toLowerCase();
@@ -113,7 +113,7 @@ export default function publicRoutes(services) {
       full: inst.booked_count >= inst.capacity,
       spotMap: getInstanceSpotMap(db, inst.id),
       selectedSpot: null,
-      waiverHtml: marked.parse(getSetting(db, 'waiver_markdown', '')),
+      waiverHtml: renderSafeMarkdown(getSetting(db, 'waiver_markdown', ''), marked.parse),
       error: null, form: {},
     });
   });
@@ -131,7 +131,7 @@ export default function publicRoutes(services) {
       title: inst.class_name, inst, full: inst.booked_count >= inst.capacity,
       spotMap: getInstanceSpotMap(db, inst.id),
       selectedSpot: spot_label || null,
-      waiverHtml: marked.parse(getSetting(db, 'waiver_markdown', '')),
+      waiverHtml: renderSafeMarkdown(getSetting(db, 'waiver_markdown', ''), marked.parse),
       error, form: { name, email, pay_mode, promo_code, ref: ref || '' },
     });
 
@@ -152,7 +152,7 @@ export default function publicRoutes(services) {
             .run(new Date().toISOString(), client.id);
         }
         const booked = book(db, client.id, inst.id, { recordDue: true, spotLabel: spot_label });
-        if (!booked.waitlisted) {
+        if (!booked.waitlisted && booked.booking.paid_with !== 'drop_in_manual') {
           rewardReferralIfEligible(db, client.id);
         }
         let promoResult = null;
@@ -190,7 +190,9 @@ export default function publicRoutes(services) {
             currency: getSetting(db, 'currency', 'HKD'),
           });
         } catch (err) {
-          return next(err);
+          cancelBooking(db, result.booking.id, { forceRefund: true, allowPast: true });
+          audit(db, result.client.email, 'stripe_checkout_failed', `instance:${inst.id} booking:${result.booking.id}`);
+          return renderErr('Could not start online payment. Please try again or pay at the studio.', 502);
         }
       }
 
@@ -320,6 +322,9 @@ export default function publicRoutes(services) {
         const redeemed = db.transaction(() => {
           const { client, isNew } = findOrCreateClient(db, '', email);
           if (isNew && refCode) applyReferral(db, refCode, client.id);
+          if (promo && !redeemPromo(db, promo.id)) {
+            throw new Error('Promo code limit reached.');
+          }
           let updatedCard = giftCard;
           if (giftAppliedCents > 0) {
             const resRedeem = redeemGiftCard(db, giftCard.id, {
@@ -329,7 +334,6 @@ export default function publicRoutes(services) {
             });
             updatedCard = resRedeem.card;
           }
-          if (promo) redeemPromo(db, promo.id);
           const tz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
           const expiresOn = product.validity_days
             ? addDays(localDateStr(tz), product.validity_days) : null;
