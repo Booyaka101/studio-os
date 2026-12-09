@@ -16,6 +16,7 @@ import publicRoutes from './routes/public.js';
 import embedRoutes from './routes/embed.js';
 import meRoutes from './routes/me.js';
 import adminRoutes from './routes/admin.js';
+import adminKioskRoutes from './routes/admin_kiosk.js';
 import adminSpotsRoutes from './routes/admin_spots.js';
 import adminPromoRoutes from './routes/admin_promos.js';
 import instructorRoutes from './routes/instructor.js';
@@ -129,6 +130,11 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
     res.locals.stripeKeySet = services.stripe.configured;
     res.locals.stripeWebhookSet = services.stripe.webhookConfigured;
     res.locals.smtpConfigured = services.mailer.smtpConfigured;
+    const rawRef = typeof req.query.ref === 'string' ? req.query.ref.trim().toUpperCase() : '';
+    if (rawRef && /^[A-Z0-9-]{4,24}$/.test(rawRef)) {
+      req.session.refCode = rawRef;
+    }
+    res.locals.refCode = (req.session && req.session.refCode) || '';
     res.locals.flash = req.session ? req.session.flash : null;
     if (req.session) delete req.session.flash;
     next();
@@ -189,6 +195,7 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
 
   app.use('/setup', setupRoutes(services));
   app.use('/', authRoutes(services));
+  app.use('/admin/kiosk', adminKioskRoutes(services));
   app.use('/admin/spots', adminSpotsRoutes(services));
   app.use('/admin/promos', adminPromoRoutes(services));
   app.use('/admin', adminRoutes(services));
@@ -206,7 +213,7 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
     // locals middleware has run, and the layout can't render without these.
     res.locals = {
       settings: {}, user: null, flash: null,
-      brandColor: '#4f7cac', logoUrl: '', studioWebsite: '',
+      brandColor: '#4f7cac', logoUrl: '', studioWebsite: '', refCode: '',
       ...res.locals,
     };
     const status = err.status >= 400 && err.status < 500 ? err.status : 500;

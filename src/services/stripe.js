@@ -4,6 +4,7 @@
 import { audit, getSetting } from '../db/index.js';
 import { addDays, localDateStr } from '../lib/time.js';
 import { redeemPromo } from './commerce.js';
+import { applyReferral, rewardReferralIfEligible } from './growth.js';
 
 export async function createStripeClient(secretKey) {
   const Stripe = (await import('stripe')).default;
@@ -40,7 +41,7 @@ export function createStripeService({ env = process.env, client } = {}) {
     /** One-time Checkout for a class pack. Returns the session (url etc). */
     async createPackCheckout({
       product, clientEmail, baseUrl, currency,
-      finalAmountCents, promoCode, promoCodeId, discountCents = 0,
+      finalAmountCents, promoCode, promoCodeId, discountCents = 0, refCode,
     }) {
       const s = await getClient();
       const hasDiscount = Number.isFinite(finalAmountCents)
@@ -68,6 +69,7 @@ export function createStripeService({ env = process.env, client } = {}) {
           client_email: clientEmail,
           promo_code_id: promoCodeId ? String(promoCodeId) : '',
           discount_cents: String(discountCents || 0),
+          ...(refCode ? { ref_code: String(refCode).trim().toUpperCase() } : {}),
         },
         success_url: `${baseUrl}/buy/thanks?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${baseUrl}/buy`,
@@ -106,7 +108,7 @@ export function createStripeService({ env = process.env, client } = {}) {
     },
 
     /** Subscription Checkout for a membership plan (needs stripe_price_id). */
-    async createMembershipCheckout({ plan, clientEmail, baseUrl, promoCodeId, discountCents = 0 }) {
+    async createMembershipCheckout({ plan, clientEmail, baseUrl, promoCodeId, discountCents = 0, refCode }) {
       const s = await getClient();
       if (!plan.stripe_price_id) throw new Error('Plan has no Stripe Price ID');
       return s.checkout.sessions.create({
@@ -119,6 +121,7 @@ export function createStripeService({ env = process.env, client } = {}) {
           client_email: clientEmail,
           promo_code_id: promoCodeId ? String(promoCodeId) : '',
           discount_cents: String(discountCents || 0),
+          ...(refCode ? { ref_code: String(refCode).trim().toUpperCase() } : {}),
         },
         success_url: `${baseUrl}/buy/thanks?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${baseUrl}/buy`,
@@ -181,6 +184,9 @@ export function fulfillCheckoutSession(db, session) {
         "INSERT INTO clients (name, email, source) VALUES (?, ?, 'self')"
       ).run(email.split('@')[0], email);
       client = db.prepare('SELECT * FROM clients WHERE id = ?').get(info.lastInsertRowid);
+      if (meta.ref_code) {
+        applyReferral(db, meta.ref_code, client.id);
+      }
     }
 
     const currency = (session.currency || getSetting(db, 'currency', 'HKD')).toUpperCase();
@@ -203,6 +209,7 @@ export function fulfillCheckoutSession(db, session) {
          VALUES (?, ?, ?, 'stripe', ?, 'pack', 'paid', ?, ?, ?)`
       ).run(client.id, amount, currency, product.name, session.id, promoId, discountCents);
       if (promoId) redeemPromo(db, promoId);
+      rewardReferralIfEligible(db, client.id);
       audit(db, 'stripe-webhook', 'pack_fulfilled', `client:${client.id} product:${product.id}`);
       return { fulfilled: true, kind: 'pack', clientId: client.id };
     }
@@ -223,6 +230,7 @@ export function fulfillCheckoutSession(db, session) {
          VALUES (?, ?, ?, 'stripe', ?, 'membership', 'paid', ?, ?, ?)`
       ).run(client.id, amount, currency, plan.name, session.id, promoId, discountCents);
       if (promoId) redeemPromo(db, promoId);
+      rewardReferralIfEligible(db, client.id);
       audit(db, 'stripe-webhook', 'membership_fulfilled', `client:${client.id} plan:${plan.id}`);
       return { fulfilled: true, kind: 'membership', clientId: client.id };
     }
@@ -253,6 +261,7 @@ export function fulfillCheckoutSession(db, session) {
           db.prepare("UPDATE bookings SET paid_with = 'drop_in_online' WHERE id = ?").run(payment.booking_id);
         }
         if (effectivePromoId) redeemPromo(db, effectivePromoId);
+        rewardReferralIfEligible(db, payment.client_id);
         audit(db, 'stripe-webhook', 'drop_in_paid', `payment:${payment.id}`);
         return { fulfilled: true, kind: 'drop_in', clientId: payment.client_id };
       }

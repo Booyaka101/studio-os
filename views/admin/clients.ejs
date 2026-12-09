@@ -2,7 +2,13 @@
 <h3>Clients</h3>
 <form method="get" action="/admin/clients" class="grid">
   <input type="search" name="q" value="<%= q %>" placeholder="Search name, email or phone">
-  <button class="slim">Search</button>
+  <select name="tag" aria-label="Filter by tag">
+    <option value="">All tags</option>
+    <% for (const t of allTags) { %>
+      <option value="<%= t %>" <%= tag.toLowerCase() === t.toLowerCase() ? 'selected' : '' %>><%= t %></option>
+    <% } %>
+  </select>
+  <button class="slim">Filter</button>
 </form>
 <details <%= clients.length ? '' : 'open' %>>
   <summary role="button" class="outline">Add client</summary>
@@ -11,23 +17,25 @@
       <label>Name <input name="name"></label>
       <label>Email <input type="email" name="email" required></label>
       <label>Phone <input name="phone"></label>
+      <label>Tags <input name="tags" placeholder="Prenatal, VIP"></label>
     </div>
     <button>Add</button>
   </form>
 </details>
 <table>
-  <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Waiver</th><th>Source</th></tr></thead>
+  <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Tags</th><th>Waiver</th><th>Source</th></tr></thead>
   <tbody>
   <% for (const c of clients) { %>
     <tr>
       <td><a href="/admin/clients/<%= c.id %>"><%= c.name %></a></td>
       <td><%= c.email %></td>
       <td><%= c.phone %></td>
-      <td><%= c.waiver_signed_at ? 'signed' : '—' %></td>
+      <td><% for (const t of parseTags(c.tags)) { %><span class="badge badge-muted tag-badge"><%= t %></span><% } %></td>
+      <td><%= c.waiver_signed_at ? 'signed' : '-' %></td>
       <td><%= c.source %></td>
     </tr>
   <% } %>
-  <% if (!clients.length) { %><tr><td colspan="5">No clients found.</td></tr><% } %>
+  <% if (!clients.length) { %><tr><td colspan="6">No clients found.</td></tr><% } %>
   </tbody>
 </table>
 <%- include('../partials/foot') %>

@@ -1,6 +1,8 @@
 <%- include('../partials/head') %>
 <hgroup>
-  <h3><%= clientInfo.name %></h3>
+  <h3><%= clientInfo.name %>
+    <% for (const t of parseTags(clientInfo.tags)) { %><span class="badge badge-muted tag-badge"><%= t %></span><% } %>
+  </h3>
   <p><%= clientInfo.email %><% if (clientInfo.phone) { %> · <%= clientInfo.phone %><% } %> · source: <%= clientInfo.source %></p>
 </hgroup>
 <div class="grid">
@@ -9,6 +11,7 @@
     <form method="post" action="/admin/clients/<%= clientInfo.id %>"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <label>Name <input name="name" value="<%= clientInfo.name %>"></label>
       <label>Phone <input name="phone" value="<%= clientInfo.phone %>"></label>
+      <label>Tags <input name="tags" value="<%= clientInfo.tags || '' %>" placeholder="Prenatal, Injury, VIP"><small>Comma-separated (max 10 tags, up to 30 chars each)</small></label>
       <label>Notes <textarea name="notes" rows="3"><%= clientInfo.notes %></textarea></label>
       <button class="slim">Save</button>
     </form>
@@ -18,6 +21,7 @@
       <button class="slim outline"><%= clientInfo.waiver_signed_at ? 'Clear' : 'Mark signed' %></button></p>
     </form>
     <p><small>Magic link (share with client): <a href="<%= magicUrl %>">open</a></small></p>
+    <p><a href="/admin/clients/<%= clientInfo.id %>/export.json" role="button" class="slim outline">Export data (JSON)</a></p>
   </article>
   <article>
     <h5>Add pack / membership / payment</h5>

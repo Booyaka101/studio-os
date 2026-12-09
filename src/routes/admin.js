@@ -17,6 +17,9 @@ import { localDateStr, localTimeStr, zonedToUtc, addDays, weekdayOf, resolveNow 
 import { isEmail } from '../lib/email.js';
 import { sanitizeHttpUrl } from '../lib/branding.js';
 import { instructorPayoutReport, atRiskClients, lowCreditPasses } from '../services/analytics.js';
+import {
+  normalizeTags, parseTags, exportClientData, applyReferral, rewardReferralIfEligible,
+} from '../services/growth.js';
 
 export default function adminRoutes(services) {
   const { db, mailer, stripe } = services;
@@ -439,19 +442,21 @@ export default function adminRoutes(services) {
     ).get(req.params.id);
     if (!inst) return res.status(404).render('error', { title: 'Not found', message: 'Class not found.' });
     const roster = db.prepare(
-      `SELECT b.*, c.name AS client_name, c.email FROM bookings b JOIN clients c ON c.id = b.client_id
+      `SELECT b.*, c.name AS client_name, c.email, c.tags FROM bookings b JOIN clients c ON c.id = b.client_id
        WHERE b.class_instance_id = ? AND b.status IN ('booked','attended','no_show')
        ORDER BY b.created_at`
     ).all(inst.id);
     const waitlist = db.prepare(
-      `SELECT b.*, c.name AS client_name, c.email FROM bookings b JOIN clients c ON c.id = b.client_id
+      `SELECT b.*, c.name AS client_name, c.email, c.tags FROM bookings b JOIN clients c ON c.id = b.client_id
        WHERE b.class_instance_id = ? AND b.status = 'waitlist' ORDER BY b.created_at`
     ).all(inst.id);
     // A retired instructor still shows as the current one, so saving doesn't unassign them.
     const instructors = db.prepare('SELECT * FROM instructors WHERE active = 1 OR id = ? ORDER BY name')
       .all(inst.instructor_id);
     const spotMap = getInstanceSpotMap(db, inst.id);
-    res.render('admin/roster', { title: `Roster - ${inst.class_name}`, inst, roster, waitlist, instructors, spotMap });
+    res.render('admin/roster', {
+      title: `Roster - ${inst.class_name}`, inst, roster, waitlist, instructors, spotMap, parseTags,
+    });
   });
 
   r.post('/bookings/:id/status', (req, res) => {
@@ -526,11 +531,12 @@ export default function adminRoutes(services) {
         }
         const paidWith = req.body.paid_with === 'comp' ? 'comp'
           : (req.body.paid_with === 'auto' ? 'auto' : 'drop_in_manual');
-        book(db, client.id, Number(req.params.id), {
+        const booked = book(db, client.id, Number(req.params.id), {
           paidWith,
           allowPast: true,
           spotLabel: req.body.spot_label || undefined,
         });
+        if (!booked.waitlisted) rewardReferralIfEligible(db, client.id);
       })();
       req.session.flash = 'Walk-in added.';
       audit(db, who(req), 'walkin_add', `instance:${req.params.id} ${email}`);
@@ -544,12 +550,35 @@ export default function adminRoutes(services) {
   // ------------------------------------------------------------------ clients
   r.get('/clients', (req, res) => {
     const q = String(req.query.q || '').trim();
-    const clients = q
-      ? db.prepare(
-          `SELECT * FROM clients WHERE name LIKE ? OR email LIKE ? OR phone LIKE ? ORDER BY name LIMIT 200`
-        ).all(`%${q}%`, `%${q}%`, `%${q}%`)
-      : db.prepare('SELECT * FROM clients ORDER BY created_at DESC LIMIT 200').all();
-    res.render('admin/clients', { title: 'Clients', clients, q });
+    const tag = String(req.query.tag || '').trim();
+    const allTagSet = new Map();
+    for (const row of db.prepare("SELECT tags FROM clients WHERE tags != ''").all()) {
+      for (const t of parseTags(row.tags)) {
+        const k = t.toLowerCase();
+        if (!allTagSet.has(k)) allTagSet.set(k, t);
+      }
+    }
+    const allTags = [...allTagSet.values()].sort((a, b) => a.localeCompare(b));
+
+    let sql = 'SELECT * FROM clients WHERE 1=1';
+    const params = [];
+    if (q) {
+      sql += ' AND (name LIKE ? OR email LIKE ? OR phone LIKE ?)';
+      params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+    }
+    if (tag) {
+      sql += ' AND LOWER(tags) LIKE ?';
+      params.push(`%${tag.toLowerCase()}%`);
+    }
+    sql += q ? ' ORDER BY name' : ' ORDER BY created_at DESC';
+    if (!tag) sql += ' LIMIT 200';
+
+    let clients = db.prepare(sql).all(...params);
+    if (tag) {
+      const needle = tag.toLowerCase();
+      clients = clients.filter((c) => parseTags(c.tags).some((t) => t.toLowerCase() === needle)).slice(0, 200);
+    }
+    res.render('admin/clients', { title: 'Clients', clients, q, tag, allTags, parseTags });
   });
 
   r.post('/clients', (req, res) => {
@@ -559,15 +588,26 @@ export default function adminRoutes(services) {
       return res.redirect('/admin/clients');
     }
     try {
+      const tags = normalizeTags(req.body.tags || '');
       const info = db.prepare(
-        "INSERT INTO clients (name, email, phone, source) VALUES (?, ?, ?, 'manual')"
-      ).run(req.body.name || email.split('@')[0], email, req.body.phone || '');
+        "INSERT INTO clients (name, email, phone, tags, source) VALUES (?, ?, ?, ?, 'manual')"
+      ).run(req.body.name || email.split('@')[0], email, req.body.phone || '', tags);
+      const refCode = String(req.body.ref || req.body.referral_code || '').trim();
+      if (refCode) applyReferral(db, refCode, info.lastInsertRowid);
       audit(db, who(req), 'client_create', email);
       res.redirect(`/admin/clients/${info.lastInsertRowid}`);
     } catch (err) {
       req.session.flash = err.message.includes('UNIQUE') ? 'A client with that email already exists.' : err.message;
       res.redirect('/admin/clients');
     }
+  });
+
+  r.get('/clients/:id/export.json', (req, res) => {
+    const data = exportClientData(db, Number(req.params.id));
+    if (!data) return res.status(404).render('error', { title: 'Not found', message: 'Client not found.' });
+    audit(db, who(req), 'client_export_json', `client:${data.client.id}`);
+    res.setHeader('Content-Disposition', `attachment; filename="client-${data.client.id}.json"`);
+    res.json(data);
   });
 
   r.get('/clients/:id', (req, res) => {
@@ -585,9 +625,9 @@ export default function adminRoutes(services) {
     const plans = db.prepare('SELECT * FROM membership_plans WHERE active = 1').all();
     const packProducts = db.prepare('SELECT * FROM pack_products WHERE active = 1').all();
     const magicUrl = `${services.baseUrl(req)}/me?token=${makeMagicToken(db, client.id)}`;
-    // `client` is a reserved EJS option name — pass as clientInfo.
+    // `client` is a reserved EJS option name - pass as clientInfo.
     res.render('admin/client', {
-      title: client.name, clientInfo: client, bookings, passes, memberships, payments, plans, packProducts, magicUrl,
+      title: client.name, clientInfo: client, bookings, passes, memberships, payments, plans, packProducts, magicUrl, parseTags,
     });
   });
 
@@ -598,8 +638,9 @@ export default function adminRoutes(services) {
       db.prepare('UPDATE clients SET waiver_signed_at = ? WHERE id = ?')
         .run(client.waiver_signed_at ? null : new Date().toISOString(), client.id);
     } else {
-      db.prepare('UPDATE clients SET name = ?, phone = ?, notes = ? WHERE id = ?')
-        .run(req.body.name || client.name, req.body.phone ?? client.phone, req.body.notes ?? client.notes, client.id);
+      const tags = req.body.tags !== undefined ? normalizeTags(req.body.tags) : client.tags;
+      db.prepare('UPDATE clients SET name = ?, phone = ?, notes = ?, tags = ? WHERE id = ?')
+        .run(req.body.name || client.name, req.body.phone ?? client.phone, req.body.notes ?? client.notes, tags, client.id);
     }
     audit(db, who(req), 'client_update', `client:${client.id}`);
     res.redirect(`/admin/clients/${client.id}`);
@@ -620,6 +661,7 @@ export default function adminRoutes(services) {
       ).run(req.params.id, Math.round(Number(b.price) * 100), getSetting(db, 'currency', 'HKD'),
         b.method || 'cash', b.name || 'pack');
     }
+    rewardReferralIfEligible(db, Number(req.params.id));
     audit(db, who(req), 'pass_add', `client:${req.params.id}`);
     res.redirect(`/admin/clients/${req.params.id}`);
   });
@@ -645,7 +687,7 @@ export default function adminRoutes(services) {
         }
       }
       db.prepare('UPDATE memberships SET status = ? WHERE id = ?').run(b.status, m.id);
-      audit(db, who(req), 'membership_status', `membership:${m.id} → ${b.status}`);
+      audit(db, who(req), 'membership_status', `membership:${m.id} -> ${b.status}`);
       return res.redirect(back);
     }
     const tz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
@@ -664,6 +706,7 @@ export default function adminRoutes(services) {
          VALUES (?, ?, ?, ?, ?, 'membership', 'paid')`
       ).run(req.params.id, plan.price_cents, getSetting(db, 'currency', 'HKD'), b.method || 'cash', plan.name);
     }
+    rewardReferralIfEligible(db, Number(req.params.id));
     audit(db, who(req), 'membership_add', `client:${req.params.id}`);
     res.redirect(`/admin/clients/${req.params.id}`);
   });
@@ -686,6 +729,7 @@ export default function adminRoutes(services) {
       db.prepare("UPDATE payments SET status = 'paid', method = ? WHERE id = ? AND status = 'pending'")
         .run(req.body.method || 'cash', req.params.id);
       if (payment.promo_code_id) redeemPromo(db, payment.promo_code_id);
+      if (payment.client_id) rewardReferralIfEligible(db, payment.client_id);
     })();
     audit(db, who(req), 'payment_mark_paid', `payment:${req.params.id}`);
     res.redirect(req.get('referer') || '/admin');
@@ -839,6 +883,9 @@ export default function adminRoutes(services) {
     }
     if (b.pass_expiry_notice_days !== undefined) {
       setSetting(db, 'pass_expiry_notice_days', String(Math.max(0, Math.floor(Number(b.pass_expiry_notice_days) || 0))));
+    }
+    if (b.referral_reward_credits !== undefined) {
+      setSetting(db, 'referral_reward_credits', String(Math.max(0, Math.floor(Number(b.referral_reward_credits) || 0))));
     }
     if (b.late_cancel_policy) {
       setSetting(db, 'late_cancel_policy', b.late_cancel_policy === 'refund' ? 'refund' : 'forfeit');

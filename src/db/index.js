@@ -16,6 +16,7 @@ const MIGRATIONS = [
   { version: 7, file: '007-spot-layouts.sql' },
   { version: 8, file: '008-promos-intro.sql' },
   { version: 9, file: '009-instructor-pay.sql' },
+  { version: 15, file: '015-growth-crm.sql' },
 ];
 
 const DEFAULT_SETTINGS = {
@@ -34,6 +35,7 @@ const DEFAULT_SETTINGS = {
   studio_address: '',
   studio_website: '',
   logo_url: '',
+  referral_reward_credits: '1',
 };
 
 /**

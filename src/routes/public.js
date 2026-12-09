@@ -5,6 +5,7 @@ import { upcomingInstances } from '../services/schedule.js';
 import { book, resolvePayment, BookingError } from '../services/booking.js';
 import { getInstanceSpotMap } from '../services/spots.js';
 import { isEligibleForIntro, validatePromo } from '../services/commerce.js';
+import { applyReferral, rewardReferralIfEligible } from '../services/growth.js';
 import { makeMagicToken } from '../services/auth.js';
 import { emails } from '../services/mailer.js';
 import { isEmail } from '../lib/email.js';
@@ -16,11 +17,11 @@ function findOrCreateClient(db, name, email) {
   const client = db.prepare('SELECT * FROM clients WHERE email = ?').get(cleanEmail);
   // An existing client keeps their name. The form proves nothing about who's
   // typing, so it can't be allowed to rename whoever owns the address.
-  if (client) return client;
+  if (client) return { client, isNew: false };
   const info = db.prepare(
     "INSERT INTO clients (name, email, source) VALUES (?, ?, 'self')"
   ).run(String(name || cleanEmail.split('@')[0]).trim(), cleanEmail);
-  return db.prepare('SELECT * FROM clients WHERE id = ?').get(info.lastInsertRowid);
+  return { client: db.prepare('SELECT * FROM clients WHERE id = ?').get(info.lastInsertRowid), isNew: true };
 }
 
 function loadInstanceFull(db, id) {
@@ -73,7 +74,8 @@ export default function publicRoutes(services) {
     if (!inst || inst.status !== 'scheduled') {
       return res.status(404).render('error', { title: 'Not found', message: 'Class not found.' });
     }
-    const { name, email, waiver_agree, spot_label, pay_mode, promo_code } = req.body;
+    const { name, email, waiver_agree, spot_label, pay_mode, promo_code, ref, referral_code } = req.body;
+    const rawRef = String(ref || referral_code || (req.session && req.session.refCode) || '').trim().toUpperCase();
     const wantsOnline = pay_mode === 'online' && services.stripe.checkoutReady && inst.drop_in_price_cents > 0;
     const rawPromo = String(promo_code || '').trim();
     const renderErr = (error, status = 400) => res.status(status).render('public/class', {
@@ -81,14 +83,17 @@ export default function publicRoutes(services) {
       spotMap: getInstanceSpotMap(db, inst.id),
       selectedSpot: spot_label || null,
       waiverHtml: marked.parse(getSetting(db, 'waiver_markdown', '')),
-      error, form: { name, email, pay_mode, promo_code },
+      error, form: { name, email, pay_mode, promo_code, ref: ref || '' },
     });
 
     if (!isEmail(email)) return renderErr('A valid email is required.');
 
     try {
       const result = db.transaction(() => {
-        const client = findOrCreateClient(db, name, email);
+        const { client, isNew } = findOrCreateClient(db, name, email);
+        if (isNew && rawRef) {
+          applyReferral(db, rawRef, client.id);
+        }
         if (!client.waiver_signed_at) {
           if (!waiver_agree) {
             const e = new BookingError('waiver_required', 'Please read and accept the waiver to book.');
@@ -98,6 +103,9 @@ export default function publicRoutes(services) {
             .run(new Date().toISOString(), client.id);
         }
         const booked = book(db, client.id, inst.id, { recordDue: true, spotLabel: spot_label });
+        if (!booked.waitlisted) {
+          rewardReferralIfEligible(db, client.id);
+        }
         let promoResult = null;
         if (!booked.waitlisted && booked.booking.paid_with === 'drop_in_manual' && booked.paymentId && rawPromo) {
           promoResult = validatePromo(db, rawPromo, 'drop_in', inst.drop_in_price_cents);
@@ -110,8 +118,9 @@ export default function publicRoutes(services) {
         }
         audit(db, client.email, booked.waitlisted ? 'waitlist_join' : 'booking_create',
           `instance:${inst.id} booking:${booked.booking.id}`);
-        return { client, ...booked, promoResult };
+        return { client, isNew, ...booked, promoResult };
       })();
+      if (result.isNew && req.session && req.session.refCode) delete req.session.refCode;
 
       let checkoutSession = null;
       const goOnline = wantsOnline && !result.waitlisted
@@ -241,6 +250,7 @@ export default function publicRoutes(services) {
     const finalCents = promoCheck ? promoCheck.finalCents : product.price_cents;
     const discountCents = promoCheck ? promoCheck.discountCents : 0;
     const promo = promoCheck ? promoCheck.promo : null;
+    const refCode = String(req.body.ref || req.body.referral_code || (req.session && req.session.refCode) || '').trim().toUpperCase();
     if (services.stripe.checkoutReady) {
       try {
         const session = await services.stripe.createPackCheckout({
@@ -252,6 +262,7 @@ export default function publicRoutes(services) {
           promoCode: promo ? promo.code : null,
           promoCodeId: promo ? promo.id : null,
           discountCents,
+          refCode,
         });
         return res.redirect(303, session.url);
       } catch (err) {
@@ -293,6 +304,7 @@ export default function publicRoutes(services) {
     const finalCents = promoCheck ? promoCheck.finalCents : plan.price_cents;
     const discountCents = promoCheck ? promoCheck.discountCents : 0;
     const promo = promoCheck ? promoCheck.promo : null;
+    const refCode = String(req.body.ref || req.body.referral_code || (req.session && req.session.refCode) || '').trim().toUpperCase();
     if (services.stripe.checkoutReady && plan.stripe_price_id) {
       try {
         const session = await services.stripe.createMembershipCheckout({
@@ -301,6 +313,7 @@ export default function publicRoutes(services) {
           baseUrl: services.baseUrl(req),
           promoCodeId: promo ? promo.id : null,
           discountCents,
+          refCode,
         });
         return res.redirect(303, session.url);
       } catch (err) {
