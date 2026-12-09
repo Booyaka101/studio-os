@@ -21,6 +21,9 @@
     <label>Class reminder (hours before, 0 to disable)
       <input type="number" name="reminder_hours_before" min="0" value="<%= settings.reminder_hours_before %>">
     </label>
+    <label>SMS class reminder (hours before, 0 to disable)
+      <input type="number" name="sms_reminder_hours_before" min="0" value="<%= settings.sms_reminder_hours_before %>">
+    </label>
     <label>Pass expiry notice (days before, 0 to disable)
       <input type="number" name="pass_expiry_notice_days" min="0" value="<%= settings.pass_expiry_notice_days %>">
     </label>
@@ -73,7 +76,9 @@
       fulfilment webhook is rejected, so a client would be charged and receive
       nothing. Purchases use pay-at-studio until it is set.<br>
       <% } %>
-      SMTP: <strong><%= smtpConfigured ? 'configured' : 'not set (emails go to data/outbox/, links shown on screen)' %></strong>
+      SMTP: <strong><%= smtpConfigured ? 'configured' : 'not set (emails go to data/outbox/, links shown on screen)' %></strong><br>
+      Twilio SMS: <strong><%= smsConfigured ? 'configured' : 'not set (SMS go to data/outbox/)' %></strong><br>
+      Recent SMS (30d): <strong><%= typeof recentSmsCount !== 'undefined' ? recentSmsCount : 0 %></strong>
     </small></p>
   </article>
   <article>

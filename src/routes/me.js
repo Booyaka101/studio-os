@@ -4,6 +4,7 @@ import { verifyMagicToken } from '../services/auth.js';
 import { cancelBooking, BookingError } from '../services/booking.js';
 import { getSetting, audit } from '../db/index.js';
 import { notifyPromoted, notifyCancelled } from '../services/notify.js';
+import { normalizePhone } from '../services/sms.js';
 import { buildBookingIcs, buildCalendarFeedIcs, instanceFromBookingRow } from '../lib/ics.js';
 import { resolveNow, localDateStr } from '../lib/time.js';
 
@@ -149,12 +150,30 @@ export default function meRoutes(services) {
     const auth = requireClient(req, res);
     if (!auth) return;
     const { client, token } = auth;
-    const enabled = req.body.email_reminders === '1' ? 1 : 0;
-    db.prepare('UPDATE clients SET email_reminders = ? WHERE id = ?').run(enabled, client.id);
-    audit(db, client.email, 'client_preferences', `email_reminders:${enabled}`);
-    req.session.flash = enabled
-      ? 'Reminder emails enabled.'
-      : 'Reminder emails turned off. You will still receive booking confirmations, cancellations, and sign-in links.';
+    const emailEnabled = req.body.email_reminders === '1' ? 1 : 0;
+    const smsEnabled = req.body.sms_reminders === '1' ? 1 : 0;
+    const hasPhoneField = req.body.phone !== undefined;
+    const rawPhone = hasPhoneField ? String(req.body.phone || '').trim() : String(client.phone || '').trim();
+    const normalizedPhone = rawPhone ? normalizePhone(rawPhone) : '';
+
+    if (rawPhone && !normalizedPhone) {
+      req.session.flash = 'Please enter a valid phone number with country code (e.g. +85291234567).';
+      return res.redirect(`/me?token=${encodeURIComponent(token)}`);
+    }
+    if (smsEnabled && !normalizedPhone) {
+      req.session.flash = 'Please enter a valid phone number (e.g. +85291234567) to enable SMS alerts.';
+      return res.redirect(`/me?token=${encodeURIComponent(token)}`);
+    }
+
+    const phoneToSave = hasPhoneField ? normalizedPhone : client.phone;
+    db.prepare('UPDATE clients SET email_reminders = ?, phone = ?, sms_reminders = ? WHERE id = ?')
+      .run(emailEnabled, phoneToSave, smsEnabled, client.id);
+    audit(db, client.email, 'client_preferences', `email_reminders:${emailEnabled} sms_reminders:${smsEnabled}`);
+    req.session.flash = smsEnabled
+      ? 'Preferences saved. SMS reminders and waitlist alerts enabled.'
+      : (emailEnabled
+        ? 'Reminder emails enabled.'
+        : 'Reminder emails turned off. You will still receive booking confirmations, cancellations, and sign-in links.');
     res.redirect(`/me?token=${encodeURIComponent(token)}`);
   });
 

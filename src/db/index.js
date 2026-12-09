@@ -16,6 +16,7 @@ const MIGRATIONS = [
   { version: 7, file: '007-spot-layouts.sql' },
   { version: 8, file: '008-promos-intro.sql' },
   { version: 9, file: '009-instructor-pay.sql' },
+  { version: 13, file: '013-sms-reminders.sql' },
 ];
 
 const DEFAULT_SETTINGS = {
@@ -28,6 +29,7 @@ const DEFAULT_SETTINGS = {
   setup_complete: '0',
   horizon_weeks: '8',
   reminder_hours_before: '24',
+  sms_reminder_hours_before: '2',
   pass_expiry_notice_days: '7',
   brand_color: '#4f7cac',
   studio_tagline: '',

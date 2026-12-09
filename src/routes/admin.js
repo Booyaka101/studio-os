@@ -817,7 +817,9 @@ export default function adminRoutes(services) {
 
   // ---------------------------------------------------------------- settings
   r.get('/settings', (req, res) => {
-    res.render('admin/settings', { title: 'Settings', baseUrl: services.baseUrl(req) });
+    const recentSmsSince = new Date(resolveNow(services.now).getTime() - 30 * 86400000).toISOString();
+    const recentSmsCount = db.prepare('SELECT COUNT(*) AS c FROM sms_log WHERE created_at >= ?').get(recentSmsSince).c;
+    res.render('admin/settings', { title: 'Settings', baseUrl: services.baseUrl(req), recentSmsCount });
   });
 
   r.post('/settings', (req, res) => {
@@ -836,6 +838,9 @@ export default function adminRoutes(services) {
     }
     if (b.reminder_hours_before !== undefined) {
       setSetting(db, 'reminder_hours_before', String(Math.max(0, Number(b.reminder_hours_before) || 0)));
+    }
+    if (b.sms_reminder_hours_before !== undefined) {
+      setSetting(db, 'sms_reminder_hours_before', String(Math.max(0, Number(b.sms_reminder_hours_before) || 0)));
     }
     if (b.pass_expiry_notice_days !== undefined) {
       setSetting(db, 'pass_expiry_notice_days', String(Math.max(0, Math.floor(Number(b.pass_expiry_notice_days) || 0))));

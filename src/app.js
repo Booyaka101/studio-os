@@ -8,6 +8,7 @@ import { formatInTz } from './lib/time.js';
 import { sanitizeBrandColor, sanitizeHttpUrl } from './lib/branding.js';
 import { createRateLimiter } from './lib/ratelimit.js';
 import { createMailer } from './services/mailer.js';
+import { createSmsService } from './services/sms.js';
 import { createStripeService } from './services/stripe.js';
 import { createTotpService } from './services/totp.js';
 import setupRoutes from './routes/setup.js';
@@ -25,10 +26,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /**
  * Build the Express app. Dependencies are injectable for tests:
- * createApp({ db, mailer?, stripeService?, env?, now? })
+ * createApp({ db, mailer?, smsService?, stripeService?, env?, now? })
  * `now` (clock) is used by the rate limiters so tests can move time.
  */
-export function createApp({ db, mailer, stripeService, env = process.env, now = Date.now }) {
+export function createApp({ db, mailer, smsService, stripeService, env = process.env, now = Date.now }) {
   const app = express();
   app.set('view engine', 'ejs');
   app.set('views', path.join(__dirname, '..', 'views'));
@@ -46,6 +47,7 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
   const services = {
     db,
     mailer: mailer || createMailer({ env }),
+    sms: smsService || createSmsService({ db, env }),
     stripe: stripeService || createStripeService({ env }),
     now,
     totp: createTotpService({ db, env, now }),
@@ -129,6 +131,7 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
     res.locals.stripeKeySet = services.stripe.configured;
     res.locals.stripeWebhookSet = services.stripe.webhookConfigured;
     res.locals.smtpConfigured = services.mailer.smtpConfigured;
+    res.locals.smsConfigured = services.sms.twilioConfigured;
     res.locals.flash = req.session ? req.session.flash : null;
     if (req.session) delete req.session.flash;
     next();
@@ -207,6 +210,7 @@ export function createApp({ db, mailer, stripeService, env = process.env, now = 
     res.locals = {
       settings: {}, user: null, flash: null,
       brandColor: '#4f7cac', logoUrl: '', studioWebsite: '',
+      smsConfigured: services.sms.twilioConfigured,
       ...res.locals,
     };
     const status = err.status >= 400 && err.status < 500 ? err.status : 500;
