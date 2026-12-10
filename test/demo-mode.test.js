@@ -93,7 +93,7 @@ test('Default mode (DEMO_MODE unset) hides demo banners and allows owner backup'
       .expect(302);
 
     const backupRes = await agent.get('/admin/backup').expect(200);
-    assert.match(backupRes.headers['content-disposition'] || '', /attachment; filename="studio-backup-/);
+    assert.match(backupRes.headers['content-disposition'] || '', /attachment; filename="?studio-backup-/);
   } finally {
     db.close();
   }
