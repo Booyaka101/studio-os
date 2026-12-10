@@ -17,6 +17,12 @@
   <script src="/vendor/htmx.min.js" defer></script>
 </head>
 <body>
+<% if (typeof demoMode !== 'undefined' && demoMode) { %>
+<div class="demo-banner" role="status">
+  <span><strong>Live demo</strong> · Resets every 6 hours · Email/SMS stay in offline mode</span>
+  <span>Admin: <code>owner@example.com</code> / <code>studio-demo</code> · Instructor: <code>mei@example.com</code> / <code>studio-demo</code><% if (!user) { %> · <a href="/admin/login">Staff login</a><% } %></span>
+</div>
+<% } %>
 <nav class="container site-nav" aria-label="Main navigation">
   <ul>
     <li>

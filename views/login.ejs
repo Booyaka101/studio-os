@@ -1,6 +1,13 @@
 <%- include('partials/head', { adminNav: false }) %>
 <article class="narrow">
   <h2>Staff login</h2>
+  <% if (typeof demoMode !== 'undefined' && demoMode) { %>
+    <div class="demo-creds">
+      <p><strong>Live demo accounts</strong> (shared sandbox, resets periodically):</p>
+      <p>Owner: <code>owner@example.com</code> / <code>studio-demo</code><br>
+      Instructor: <code>mei@example.com</code> / <code>studio-demo</code></p>
+    </div>
+  <% } %>
   <% if (error) { %><p class="flash error" role="alert"><%= error %></p><% } %>
   <form method="post" action="/admin/login"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <label>Email <input type="email" name="email" required autofocus></label>

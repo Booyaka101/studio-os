@@ -152,6 +152,7 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
     res.locals.stripeWebhookSet = services.stripe.webhookConfigured;
     res.locals.smtpConfigured = services.mailer.smtpConfigured;
     res.locals.smsConfigured = services.sms.twilioConfigured;
+    res.locals.demoMode = env.DEMO_MODE === '1';
     const rawRef = typeof req.query.ref === 'string' ? req.query.ref.trim().toUpperCase() : '';
     if (rawRef && /^[A-Z0-9-]{4,24}$/.test(rawRef)) {
       req.session.refCode = rawRef;
@@ -223,6 +224,23 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
     next();
   });
 
+  // In live demo mode, block account-lockout mutations and full DB backup downloads.
+  if (env.DEMO_MODE === '1') {
+    app.use((req, res, next) => {
+      const blockedStaffPost = req.method === 'POST'
+        && (req.path.startsWith('/staff/security') || req.path.startsWith('/admin/staff'));
+      const blockedBackupGet = req.method === 'GET' && req.path === '/admin/backup';
+      if (!blockedStaffPost && !blockedBackupGet) return next();
+      if (!res.locals.user) return res.redirect('/admin/login');
+      if (blockedBackupGet) {
+        req.session.flash = 'Database backup downloads are disabled in live demo mode.';
+        return res.redirect('/admin/settings');
+      }
+      req.session.flash = 'Staff and 2FA changes are disabled in live demo mode.';
+      return res.redirect(req.path.startsWith('/staff/security') ? '/staff/security' : '/admin/settings');
+    });
+  }
+
   // First-run gate: until setup completes, everything routes to the wizard.
   app.use((req, res, next) => {
     const done = getSetting(db, 'setup_complete', '0') === '1';
@@ -266,6 +284,7 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
       settings: {}, user: null, flash: null,
       brandColor: '#4f7cac', logoUrl: '', studioWebsite: '',
       smsConfigured: services.sms.twilioConfigured,
+      demoMode: env.DEMO_MODE === '1',
       refCode: '',
       currentPath: '',
       csrfToken: (req.session && req.session.csrf) || '',

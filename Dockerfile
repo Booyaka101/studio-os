@@ -1,21 +1,23 @@
-# Studio OS — single-container deployment.
-# better-sqlite3 ships prebuilt binaries for glibc (node:*-slim), so no
-# build toolchain is needed.
-FROM node:22-slim
-
-ENV NODE_ENV=production
+# Studio OS - single-container deployment.
+# Multi-stage build so better-sqlite3 compiles cleanly if a prebuilt binary
+# is unavailable for the container's Node ABI, while keeping runtime slim.
+FROM node:22 AS builder
 WORKDIR /app
-
-# Install dependencies first for layer caching.
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
+FROM node:22-slim
+ENV NODE_ENV=production
+WORKDIR /app
+
+COPY package.json ./
+COPY --from=builder /app/node_modules ./node_modules
 COPY src ./src
 COPY views ./views
 COPY public ./public
 COPY scripts ./scripts
 
-# SQLite database + email outbox live here — mount a volume to persist.
+# SQLite database + email outbox live here - mount a volume to persist.
 ENV DB_PATH=/app/data/studio.db
 VOLUME /app/data
 
