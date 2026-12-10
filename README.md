@@ -8,6 +8,11 @@ Stripe account. Studio OS never touches the money — no processing markup, no
 per-booking fees, no contracts. Run it in one Docker container or with plain
 Node on a $5 VPS or a spare machine at the studio.
 
+> **Live Demo:** [studio-os-demo.fly.dev](https://studio-os-demo.fly.dev)
+> Explore the public schedule, 1:1 sessions, client portal, retail POS, and admin dashboard live.
+> Staff login: `owner@example.com` / `studio-demo` (Owner) or `mei@example.com` / `studio-demo` (Instructor).
+> The sandbox resets automatically every 6 hours, with email/SMS writing to the local outbox instead of live sends.
+
 - Public schedule + booking with 14-day date strip, location & instructor filters,
   studio branding, embeddable widgets (`/embed/schedule`, `/embed/buy`), and
   waiver capture; clients need no passwords (signed magic links for
