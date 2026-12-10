@@ -323,27 +323,33 @@ event and replace recovery codes afterwards.
 
 ## Screenshots
 
-**Public booking site** — what your clients see. No account needed; the waiver is
+**Public booking site:** what your clients see. No account needed; the waiver is
 collected on first booking, and returning clients are matched by email so membership
 or pack credits apply automatically.
 
-| Schedule | Booking a class |
+| Schedule & 14-day filter | Booking & spot floorplan |
 |---|---|
 | ![Public schedule](docs/screenshots/public-schedule.png) | ![Booking form](docs/screenshots/public-booking.png) |
 
-**Buy page** — class packs and memberships, on *your* Stripe account (or pay-at-studio
-if you haven't connected Stripe).
+| Passes & memberships | 1:1 Sessions |
+|---|---|
+| ![Buy page](docs/screenshots/public-buy.png) | ![1:1 Appointments](docs/screenshots/public-appointments.png) |
 
-![Buy page](docs/screenshots/public-buy.png)
+**Client portal (`/me`):** passwordless magic-link access to upcoming classes, `.ics` calendar exports, health intake profiles, passes, and referrals.
 
-**Admin** — dashboard, schedule, class roster with one-tap check-in, client profiles,
-and revenue reports.
+![Client portal](docs/screenshots/public-me.png)
 
-| Dashboard | Roster & check-in |
+**Admin:** executive dashboard, roster & kiosk check-in, retail POS, broadcast campaigns, schedule rules, Client 360, and multi-stream revenue reports.
+
+| Dashboard | Roster & safety alerts |
 |---|---|
 | ![Admin dashboard](docs/screenshots/admin-dashboard.png) | ![Roster](docs/screenshots/admin-roster.png) |
 
-| Schedule management | Client profile | Reports |
+| Front-desk Kiosk | Retail POS | Campaigns & automations |
+|---|---|---|
+| ![Admin Kiosk](docs/screenshots/admin-kiosk.png) | ![Retail POS](docs/screenshots/admin-pos.png) | ![Campaigns](docs/screenshots/admin-campaigns.png) |
+
+| Schedule rules | Client 360 | Analytics & reports |
 |---|---|---|
 | ![Schedule](docs/screenshots/admin-schedule.png) | ![Client](docs/screenshots/admin-client.png) | ![Reports](docs/screenshots/admin-reports.png) |
 
