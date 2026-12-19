@@ -51,6 +51,8 @@ Node on a $5 VPS or a spare machine at the studio.
 
 ## 5-minute quickstart
 
+> **Want a turnkey launch pack?** Get the [Studio OS v0.9 Turnkey Launch Pack ($49)](https://boschwave8.gumroad.com/l/studio-os-launch-pack): tested Fly.io, Render, and Docker + Caddy HTTPS configs, WAL-safe SQLite backup script, Mindbody CSV cutover playbook, editable waivers, and website embeds (with an optional $149 Done-With-You deploy tier).
+
 ### Docker
 
 ```sh
