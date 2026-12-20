@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0 - 2026-12-20
+
+**Upgrading:** Back up your SQLite database before upgrading. Schema migration `v20` (`020-invoice-ledger.sql`) runs automatically on startup and adds the `invoice_ledger` table without modifying existing tables.
+
+- **Per-Location IANA Timezone Scheduling (`src/services/schedule.js`, `src/lib/time.js`, `src/routes/admin.js`):** Materializes `schedule_rules` and one-off classes in each location's IANA timezone (validated via `Intl.DateTimeFormat`, falling back cleanly to the studio timezone), handling DST transitions and international date-line offsets accurately, and surfaces `location_timezone` and `effective_timezone` in `upcomingInstances`.
+- **Signed Hash-Chained Cash & Bank-Transfer Invoice Ledger (`src/services/commerce.js`, `src/db/020-invoice-ledger.sql`):** Adds tamper-evident SHA-256 hash chaining (`recordInvoiceLedgerEntry`, `verifyInvoiceLedger`), portable signed audit packets (`exportInvoiceLedgerPacket`, `verifyInvoiceLedgerPacket`) using DSSE v1.0 PAE with Ed25519, HMAC-SHA256, or explicit `hash-chain-only` attestation (strict anti-downgrade verification, zero new npm dependencies), and exact integer-cent bank-transfer/FPS reconciliation (`reconcileBankTransfers`).
+
 ## 0.9.0 - 2026-12-09
 
 **Upgrading:** Back up your SQLite database before upgrading. Database migrations (`v7` through `v19`) run automatically on startup. `/admin/backup` is now restricted to owner accounts (`staff` receives `403`). Service worker cache bumped to `studio-os-v2` so clients pull updated assets on next visit. Configure the Stripe Customer Billing Portal in your Stripe Dashboard before surfacing member portal links, and optionally set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM` for SMS notifications.
