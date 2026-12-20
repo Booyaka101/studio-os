@@ -26,6 +26,7 @@ const MIGRATIONS = [
   { version: 17, file: '017-retail-pos.sql' },
   { version: 18, file: '018-campaigns.sql' },
   { version: 19, file: '019-sub-intake.sql' },
+  { version: 20, file: '020-invoice-ledger.sql' },
 ];
 
 const DEFAULT_SETTINGS = {

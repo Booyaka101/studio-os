@@ -6,7 +6,24 @@ import { createApp } from '../src/app.js';
 import { createStripeService } from '../src/services/stripe.js';
 import { createMailer } from '../src/services/mailer.js';
 import { createUser } from '../src/services/auth.js';
-import { isEligibleForIntro, validatePromo, redeemPromo } from '../src/services/commerce.js';
+import crypto from 'node:crypto';
+import {
+  isEligibleForIntro,
+  validatePromo,
+  redeemPromo,
+  LEDGER_FORMAT,
+  GENESIS_CHAIN_SHA256,
+  SCHEME_HASH_CHAIN,
+  SCHEME_HMAC_SHA256,
+  SCHEME_ED25519_DSSE,
+  LedgerError,
+  ed25519KeyId,
+  recordInvoiceLedgerEntry,
+  verifyInvoiceLedger,
+  exportInvoiceLedgerPacket,
+  verifyInvoiceLedgerPacket,
+  reconcileBankTransfers,
+} from '../src/services/commerce.js';
 import { testDb, makeClient, makeClassType, makeInstance, makePass, makeMembership, csrfToken } from './helpers.js';
 
 const VALID_SIG = 't=123,v1=goodsignature';
@@ -337,4 +354,148 @@ test('online drop-in Checkout redirect, promo discount, credit bypass, and webho
   const booking = db.prepare('SELECT * FROM bookings WHERE id = ?').get(paidPay.booking_id);
   assert.equal(booking.paid_with, 'drop_in_online');
   assert.equal(db.prepare('SELECT uses_count FROM promo_codes WHERE id = ?').get(promoId).uses_count, 1);
+});
+
+test('migration 020 creates invoice_ledger with strict constraints', () => {
+  const db = testDb();
+  const ver = db.prepare('SELECT version FROM schema_migrations WHERE version = 20').get();
+  assert.ok(ver, 'migration 20 recorded');
+  const cols = db.prepare("PRAGMA table_info('invoice_ledger')").all().map((c) => c.name);
+  for (const col of ['seq', 'invoice_no', 'method', 'amount_cents', 'prev_chain_sha256', 'entry_sha256', 'chain_sha256', 'attestation_scheme', 'signature']) {
+    assert.ok(cols.includes(col), `missing column ${col}`);
+  }
+});
+
+test('signed hash-chained invoice ledger verifies Ed25519 DSSE, HMAC-SHA256, detects tamper, and blocks downgrade', () => {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+  const privPem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const pubPem = publicKey.export({ type: 'spki', format: 'pem' });
+
+  const db = testDb();
+  const cId = makeClient(db, { email: 'ledger@test.hk' });
+
+  const e1 = recordInvoiceLedgerEntry(
+    db,
+    { clientId: cId, method: 'cash', amountCents: 25000, currency: 'HKD', description: 'Drop-in cash', issuedAt: '2026-08-01T02:00:00Z' },
+    { signingKey: privPem }
+  );
+  const e2 = recordInvoiceLedgerEntry(
+    db,
+    { clientId: cId, method: 'bank_transfer', amountCents: 120000, currency: 'HKD', reference: 'BT-2026-001', description: '10-pack wire', issuedAt: '2026-08-01T03:00:00Z' },
+    { signingKey: privPem }
+  );
+  assert.equal(e1.invoice_no, 'INV-2026-000001');
+  assert.equal(e1.prev_chain_sha256, GENESIS_CHAIN_SHA256);
+  assert.equal(e2.prev_chain_sha256, e1.chain_sha256);
+  assert.equal(e2.attestation_scheme, SCHEME_ED25519_DSSE);
+  assert.equal(e2.key_id, ed25519KeyId(pubPem));
+  assert.ok(e2.dsse_envelope);
+
+  // Bank transfers require a reference
+  assert.throws(
+    () => recordInvoiceLedgerEntry(db, { method: 'bank_transfer', amountCents: 5000, currency: 'HKD' }, { signingKey: privPem }),
+    (err) => err instanceof LedgerError && err.code === 'missing_reference'
+  );
+
+  // Valid verification
+  const ok = verifyInvoiceLedger(db, { publicKey: pubPem, expectedKeyId: ed25519KeyId(pubPem) });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.count, 2);
+  assert.equal(ok.headChainSha256, e2.chain_sha256);
+
+  // Anti-downgrade: verifying signed ledger with no key fails closed
+  const noKey = verifyInvoiceLedger(db);
+  assert.equal(noKey.ok, false);
+  assert.ok(noKey.errors.some((e) => e.code === 'missing_key'));
+
+  // Anti-downgrade: verifying Ed25519 ledger with HMAC key fails closed
+  const wrongScheme = verifyInvoiceLedger(db, { hmacKey: '0123456789abcdef0123456789abcdef' });
+  assert.equal(wrongScheme.ok, false);
+  assert.ok(wrongScheme.errors.some((e) => e.code === 'scheme_downgrade'));
+
+  // Export portable packet & verify offline
+  const packet = exportInvoiceLedgerPacket(db, { signingKey: privPem });
+  assert.equal(packet.format, LEDGER_FORMAT);
+  assert.equal(packet.totals_cents['HKD:cash'], 25000);
+  assert.equal(packet.totals_cents['HKD:bank_transfer'], 120000);
+  assert.equal(verifyInvoiceLedgerPacket(packet, { publicKey: pubPem }).ok, true);
+
+  // Tamper packet totals offline -> rejected
+  const tamperedPacket = structuredClone(packet);
+  tamperedPacket.totals_cents['HKD:cash'] = 10000;
+  const badPacket = verifyInvoiceLedgerPacket(tamperedPacket, { publicKey: pubPem });
+  assert.equal(badPacket.ok, false);
+  assert.ok(badPacket.errors.some((e) => e.code === 'packet_tampered'));
+
+  // Tamper DB row amount -> detected by chain + signature check
+  db.prepare('UPDATE invoice_ledger SET amount_cents = 10000 WHERE seq = 1').run();
+  const tampered = verifyInvoiceLedger(db, { publicKey: pubPem });
+  assert.equal(tampered.ok, false);
+  assert.ok(tampered.errors.some((e) => e.seq === 1 && e.code === 'entry_tampered'));
+
+  // HMAC-SHA256 & hash-chain-only modes on a fresh DB
+  const db2 = testDb();
+  const hmacSecret = 'studio-os-test-hmac-secret-32bytes';
+  recordInvoiceLedgerEntry(
+    db2,
+    { method: 'fps', amountCents: 45000, currency: 'HKD', reference: 'FPS-8891', issuedAt: '2026-08-02T01:00:00Z' },
+    { hmacKey: hmacSecret }
+  );
+  assert.equal(verifyInvoiceLedger(db2, { hmacKey: hmacSecret }).ok, true);
+  assert.equal(verifyInvoiceLedger(db2, { hmacKey: 'wrong-hmac-secret-of-sufficient-len' }).ok, false);
+
+  const db3 = testDb();
+  recordInvoiceLedgerEntry(
+    db3,
+    { method: 'cash', amountCents: 18000, currency: 'HKD', issuedAt: '2026-08-02T02:00:00Z' },
+    { scheme: SCHEME_HASH_CHAIN }
+  );
+  assert.equal(verifyInvoiceLedger(db3).ok, true);
+  // Anti-downgrade: supplying publicKey rejects unsigned hash-chain-only row
+  const downgraded = verifyInvoiceLedger(db3, { publicKey: pubPem });
+  assert.equal(downgraded.ok, false);
+  assert.ok(downgraded.errors.some((e) => e.code === 'scheme_downgrade'));
+});
+
+test('reconcileBankTransfers matches exact cents and flags mismatch, missing, orphan, ambiguous, currency conflict, and duplicate ids', () => {
+  const db = testDb();
+  const secret = 'reconcile-hmac-key-at-least-16-bytes';
+  const rec = (entry) => recordInvoiceLedgerEntry(db, { issuedAt: '2026-09-01T01:00:00Z', ...entry }, { hmacKey: secret });
+
+  rec({ method: 'bank_transfer', amountCents: 50000, currency: 'HKD', reference: 'REF-MATCH' });
+  rec({ method: 'fps', amountCents: 30000, currency: 'HKD', reference: 'REF-PENNY' });
+  rec({ method: 'bank_transfer', amountCents: 40000, currency: 'HKD', reference: 'REF-MISSING' });
+  rec({ method: 'bank_transfer', amountCents: 20000, currency: 'HKD', reference: 'REF-AMBIG' });
+  rec({ method: 'bank_transfer', amountCents: 15000, currency: 'HKD', reference: 'REF-CUR' });
+  rec({ method: 'bank_transfer', amountCents: 10000, currency: 'HKD', reference: 'REF-DUP' });
+  // Cash & void entries are excluded from bank reconciliation
+  rec({ method: 'cash', amountCents: 12000, currency: 'HKD' });
+  rec({ method: 'bank_transfer', amountCents: 99900, currency: 'HKD', reference: 'REF-VOID', status: 'void' });
+
+  const report = reconcileBankTransfers(db, [
+    { id: 'BK-1', reference: 'REF-MATCH', amountCents: 50000, currency: 'HKD' },
+    { id: 'BK-2', reference: 'REF-PENNY', amountCents: 29999, currency: 'HKD' },
+    { id: 'BK-3', reference: 'REF-ORPHAN', amountCents: 7500, currency: 'HKD' },
+    { id: 'BK-4', reference: 'REF-AMBIG', amountCents: 10000, currency: 'HKD' },
+    { id: 'BK-5', reference: 'REF-AMBIG', amountCents: 10000, currency: 'HKD' },
+    { id: 'BK-6', reference: 'REF-CUR', amountCents: 15000, currency: 'USD' },
+    { id: 'BK-DUP', reference: 'REF-DUP', amountCents: 10000, currency: 'HKD' },
+    { id: 'BK-DUP', reference: 'REF-DUP', amountCents: 10000, currency: 'HKD' },
+  ]);
+
+  assert.equal(report.ready, false);
+  assert.equal(report.matched, 1);
+  assert.equal(report.totals_cents.HKD, 50000);
+  const byRef = Object.fromEntries(report.settlements.map((s) => [s.reference, s]));
+  assert.equal(byRef['REF-MATCH'].status, 'matched');
+  assert.equal(byRef['REF-PENNY'].status, 'mismatch');
+  assert.equal(byRef['REF-PENNY'].differenceCents, -1);
+  assert.equal(byRef['REF-MISSING'].status, 'missing');
+  assert.equal(byRef['REF-ORPHAN'].status, 'orphan');
+  assert.equal(byRef['REF-AMBIG'].status, 'ambiguous');
+  assert.equal(byRef['REF-CUR'].status, 'currency_conflict');
+  assert.equal(byRef['REF-DUP'].status, 'invalid');
+  assert.equal(byRef['REF-VOID'], undefined);
+  assert.equal(report.issues.length, 2);
+  assert.match(report.sha256, /^[0-9a-f]{64}$/);
 });

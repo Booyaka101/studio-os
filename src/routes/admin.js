@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { requireAdmin, makeMagicToken, createUser } from '../services/auth.js';
 import { getSetting, setSetting, audit } from '../db/index.js';
-import { generateInstances, upcomingInstances } from '../services/schedule.js';
+import { generateInstances, upcomingInstances, resolveScheduleTimezone } from '../services/schedule.js';
 import {
   book, cancelBooking, cancelClass, markAttendance, updateInstance, BookingError,
 } from '../services/booking.js';
@@ -625,7 +625,8 @@ export default function adminRoutes(services) {
     }
     const [y, m, d] = b.date.split('-').map(Number);
     const [hh, mm] = b.time.split(':').map(Number);
-    const startsAt = zonedToUtc(tz, y, m, d, hh, mm).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const classTz = resolveScheduleTimezone(db, loc.locationId);
+    const startsAt = zonedToUtc(classTz, y, m, d, hh, mm).toISOString().replace(/\.\d{3}Z$/, 'Z');
     db.prepare(
       "INSERT INTO class_instances (class_type_id, instructor_id, starts_at, duration_min, capacity, status, notes, spot_layout_id, location_id) VALUES (?, ?, ?, ?, ?, 'scheduled', ?, ?, ?)"
     ).run(type.id, instrIdOpt.value, startsAt, type.duration_min,

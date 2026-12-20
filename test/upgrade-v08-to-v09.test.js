@@ -103,8 +103,8 @@ test('upgrade from populated v0.8.0 (schema v6) to v0.9.0 (schema v19) preserves
     const db = openDb(tmpFile);
     try {
       const versionRow = db.prepare('SELECT MAX(version) AS maxVer, COUNT(*) AS total FROM schema_migrations').get();
-      assert.equal(versionRow.maxVer, 19);
-      assert.equal(versionRow.total, 19);
+      assert.equal(versionRow.maxVer, 20);
+      assert.equal(versionRow.total, 20);
 
       assert.deepEqual(db.pragma('foreign_key_check'), []);
       assert.deepEqual(db.pragma('integrity_check'), [{ integrity_check: 'ok' }]);
@@ -165,8 +165,8 @@ test('upgrade from populated v0.8.0 (schema v6) to v0.9.0 (schema v19) preserves
     const db2 = openDb(tmpFile);
     try {
       const versionRow2 = db2.prepare('SELECT MAX(version) AS maxVer, COUNT(*) AS total FROM schema_migrations').get();
-      assert.equal(versionRow2.maxVer, 19);
-      assert.equal(versionRow2.total, 19);
+      assert.equal(versionRow2.maxVer, 20);
+      assert.equal(versionRow2.total, 20);
       assert.deepEqual(db2.pragma('foreign_key_check'), []);
       assert.deepEqual(db2.pragma('integrity_check'), [{ integrity_check: 'ok' }]);
       assert.equal(getSetting(db2, 'studio_name'), 'Legacy v08 Studio');

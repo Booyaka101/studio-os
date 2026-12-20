@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { testDb, makeClassType, makeInstance } from './helpers.js';
-import { generateInstances, upcomingInstances } from '../src/services/schedule.js';
+import { generateInstances, upcomingInstances, resolveRuleTimezone, resolveScheduleTimezone } from '../src/services/schedule.js';
+import { createLocation } from '../src/services/locations.js';
 import { zonedToUtc, localDateStr, utcToZoned } from '../src/lib/time.js';
 
 function makeRule(db, typeId, { weekday = 1, startTime = '09:00', capacityOverride = null, activeFrom = null, activeUntil = null } = {}) {
@@ -143,4 +144,70 @@ test('upcomingInstances matches chronological bounds across midnight and DST cha
     const expected = starts.filter((start) => Date.parse(start) >= fromMs && Date.parse(start) < toMs);
     assert.deepEqual(upcomingInstances(db, window).map((r) => r.starts_at), expected, JSON.stringify(window));
   }
+});
+
+test('generateInstances respects per-location IANA timezones including DST transitions and studio fallback', (t) => {
+  const db = testDb();
+  t.after(() => db.close());
+
+  const nyLoc = createLocation(db, { name: 'SoHo NYC', timezone: 'America/New_York' });
+  const londonLoc = createLocation(db, { name: 'Shoreditch', timezone: 'Europe/London' });
+  const localFallbackLoc = createLocation(db, { name: 'Central HK', timezone: '' });
+  const typeId = makeClassType(db, { name: 'Reformer', capacity: 10 });
+
+  assert.equal(resolveScheduleTimezone(db, nyLoc.id), 'America/New_York');
+  assert.equal(resolveScheduleTimezone(db, localFallbackLoc.id), 'Asia/Hong_Kong');
+  assert.equal(resolveRuleTimezone('Invalid/Zone', 'Asia/Hong_Kong'), 'Asia/Hong_Kong');
+
+  // Rule for Mondays at 09:00 local in NYC (spans US DST spring-forward on 2026-03-08)
+  db.prepare(
+    'INSERT INTO schedule_rules (class_type_id, weekday, start_time, location_id) VALUES (?, 1, ?, ?)'
+  ).run(typeId, '09:00', nyLoc.id);
+  // Rule for Mondays at 09:00 local in London (spans UK BST spring-forward on 2026-03-29)
+  db.prepare(
+    'INSERT INTO schedule_rules (class_type_id, weekday, start_time, location_id) VALUES (?, 1, ?, ?)'
+  ).run(typeId, '09:00', londonLoc.id);
+  // Rule for Mondays at 09:00 with blank location tz -> falls back to Asia/Hong_Kong (UTC+8)
+  db.prepare(
+    'INSERT INTO schedule_rules (class_type_id, weekday, start_time, location_id) VALUES (?, 1, ?, ?)'
+  ).run(typeId, '09:00', localFallbackLoc.id);
+
+  const now = new Date('2026-03-01T12:00:00Z');
+  generateInstances(db, { now });
+
+  const nyRows = upcomingInstances(db, { from: now, days: 21, locationId: nyLoc.id });
+  assert.equal(nyRows.length, 3);
+  assert.equal(nyRows[0].effective_timezone, 'America/New_York');
+  // 2026-03-02 is EST (UTC-5) -> 09:00 EST = 14:00Z; 2026-03-09 is EDT (UTC-4) -> 09:00 EDT = 13:00Z
+  assert.equal(nyRows[0].starts_at, '2026-03-02T14:00:00Z');
+  assert.equal(nyRows[1].starts_at, '2026-03-09T13:00:00Z');
+  assert.equal(nyRows[2].starts_at, '2026-03-16T13:00:00Z');
+
+  const londonRows = upcomingInstances(db, { from: now, days: 35, locationId: londonLoc.id });
+  assert.equal(londonRows[0].effective_timezone, 'Europe/London');
+  // 2026-03-23 is GMT (UTC+0) -> 09:00Z; 2026-03-30 is BST (UTC+1) -> 08:00Z
+  assert.ok(londonRows.some((r) => r.starts_at === '2026-03-23T09:00:00Z'));
+  assert.ok(londonRows.some((r) => r.starts_at === '2026-03-30T08:00:00Z'));
+
+  const hkRows = upcomingInstances(db, { from: now, days: 14, locationId: localFallbackLoc.id });
+  assert.equal(hkRows[0].effective_timezone, 'Asia/Hong_Kong');
+  assert.equal(hkRows[0].starts_at, '2026-03-02T01:00:00Z');
+});
+
+test('generateInstances anchors horizon today in each location timezone across date line', (t) => {
+  const db = testDb();
+  t.after(() => db.close());
+  const nyLoc = createLocation(db, { name: 'NYC', timezone: 'America/New_York' });
+  const typeId = makeClassType(db);
+
+  // At 2026-06-02T02:00:00Z it is already Tuesday 10:00 in Hong Kong, but still Monday 22:00 in NYC.
+  db.prepare(
+    'INSERT INTO schedule_rules (class_type_id, weekday, start_time, location_id) VALUES (?, 1, ?, ?)'
+  ).run(typeId, '23:00', nyLoc.id);
+
+  const now = new Date('2026-06-02T02:00:00Z');
+  generateInstances(db, { now });
+  const rows = db.prepare('SELECT starts_at FROM class_instances WHERE location_id = ? ORDER BY starts_at').all(nyLoc.id);
+  // Must materialize Monday 2026-06-01 23:00 EDT = 2026-06-02T03:00:00Z!
+  assert.equal(rows[0].starts_at, '2026-06-02T03:00:00Z');
 });

@@ -1,6 +1,18 @@
 // Timezone helpers. All storage is UTC ISO strings; rendering uses the studio
 // timezone (an IANA name from settings). No external tz library — we lean on Intl.
 
+/** Return true iff `tz` is a valid non-empty IANA timezone identifier recognized by Intl. */
+export function isValidTimeZone(tz) {
+  const clean = String(tz ?? '').trim();
+  if (!clean) return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: clean });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Current UTC time as ISO string (second precision). */
 export function utcNow() {
   return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
