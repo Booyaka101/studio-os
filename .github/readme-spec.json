@@ -2,7 +2,7 @@
   "title": "Studio OS",
   "repo_slug": "studio-os",
   "category": "SELF-HOSTED / BOOKING",
-  "meta_right": "v0.10.0 · NODE 22+ · MIT",
+  "meta_right": "v0.10.0 · NODE 22+ · AGPL-3.0",
   "tagline": "Self-hosted booking, class packs, memberships, and waivers on your own Stripe account. Zero processing markup, zero per-booking fees.",
   "schematic": "web",
   "status": "ok",

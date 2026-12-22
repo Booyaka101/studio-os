@@ -2,7 +2,8 @@
   "name": "studio-os",
   "version": "0.10.0",
   "description": "Self-hosted studio management: booking, class packs, memberships. Bring your own Stripe.",
-  "license": "MIT",
+  "author": "Christo Bosch <cbosch101@gmail.com>",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "main": "src/server.js",
   "scripts": {
