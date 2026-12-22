@@ -1,0 +1,67 @@
+{
+  "title": "Studio OS",
+  "repo_slug": "studio-os",
+  "category": "SELF-HOSTED / BOOKING",
+  "meta_right": "v0.10.0 · NODE 22+ · MIT",
+  "tagline": "Self-hosted booking, class packs, memberships, and waivers on your own Stripe account. Zero processing markup, zero per-booking fees.",
+  "schematic": "web",
+  "status": "ok",
+  "metrics": [
+    ["PAYMENTS", "BYO Stripe · 0% Fee"],
+    ["DATABASE", "Single-File SQLite"],
+    ["FRONTEND", "EJS + HTMX (No Build)"],
+    ["TESTS", "370+ Automated"]
+  ],
+  "buttons": [
+    { "label": "LIVE DEMO", "primary": true },
+    { "label": "QUICKSTART" },
+    { "label": "RELEASE v0.10.0" }
+  ],
+  "pipeline": [
+    {
+      "title": "Schedule",
+      "lines": ["14-day strip + filters", "Rolling 8-wk horizon"]
+    },
+    {
+      "title": "Book",
+      "lines": ["Waiver + spot picker", "Atomic FIFO waitlist"],
+      "accent": true
+    },
+    {
+      "title": "Pay",
+      "lines": ["Your Stripe Checkout", "Cash / FPS / POS"]
+    },
+    {
+      "title": "Notify",
+      "lines": ["SMTP HTML + .ics feed", "Twilio SMS reminders"]
+    },
+    {
+      "title": "Operate",
+      "lines": ["Kiosk · Client 360", "Hash-chained ledger"]
+    }
+  ],
+  "telemetry_chart": {
+    "subtitle": "REPO SNAPSHOT / v0.10.0",
+    "rows": [
+      { "label": "TEST SUITE", "pct": 0.92, "value": "370+ automated tests", "tone": "forest" },
+      { "label": "SQL MIGRATIONS", "pct": 0.65, "value": "20 schema migrations", "tone": "neutral" },
+      { "label": "RUNTIME DEPS", "pct": 0.30, "value": "10 npm packages", "tone": "neutral" },
+      { "label": "PLATFORM FEE", "pct": 0.05, "value": "0% (BYO Stripe)", "tone": "accent" }
+    ]
+  },
+  "demo": {
+    "title": "studio-os · sh",
+    "lines": [
+      { "kind": "cmd", "text": "docker compose up -d" },
+      { "kind": "dim", "text": "# opens http://localhost:3000 -> /setup wizard" },
+      { "kind": "cmd", "text": "node scripts/import-mindbody.mjs --clients clients.csv --passes pricing.csv --dry-run" },
+      { "kind": "ok", "text": "Idempotent dry-run: previews every row, writes nothing" },
+      { "kind": "cmd", "text": "npm run seed && npm start" },
+      { "kind": "accent", "text": "Demo login: owner@example.com / studio-demo | mei@example.com / studio-demo" }
+    ]
+  },
+  "telemetry": {
+    "github_release": true,
+    "npm": "studio-os"
+  }
+}
