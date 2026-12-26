@@ -26,9 +26,10 @@
 
 <br />
 
-Self-hosted booking, class-pack and membership management for boutique studios: yoga, pilates, martial arts, climbing, dance, and small gyms. The Mindbody escape hatch.
+**Self-hosted studio management** for yoga, pilates, martial arts, climbing, dance, and small gyms. Booking, class packs, memberships, and waivers run on your own Stripe account directly, with no Mindbody fees, platform markup, or contracts.
 
-**The structural difference no SaaS rival can copy:** payments run on *your own* Stripe account. Studio OS never touches the money: no processing markup, no per-booking fees, no contracts. Run it in one Docker container or with plain Node on a $5 VPS or a spare machine at the studio.
+- **Docker quickstart:** `git clone https://github.com/Booyaka101/studio-os.git && cd studio-os && docker compose up -d` (setup wizard at `http://localhost:3000`; bare Node 22+ also supported)
+- **License:** Dual-licensed under [AGPL-3.0-or-later](LICENSE) and a Commercial License (see [License](#license); earlier MIT releases remain MIT).
 
 > **Live Demo:** [studio-os-demo.fly.dev](https://studio-os-demo.fly.dev). Explore the public schedule, 1:1 sessions, client portal, retail POS, and admin dashboard live.
 > Staff login: `owner@example.com` / `studio-demo` (Owner) or `mei@example.com` / `studio-demo` (Instructor).
