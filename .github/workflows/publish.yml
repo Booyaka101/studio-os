@@ -1,0 +1,61 @@
+name: Publish
+
+# Publishes studio-os to npm via OIDC Trusted Publishing when a v* tag is
+# pushed (or on workflow_dispatch with an optional existing tag).
+#
+# No NPM_TOKEN or NODE_AUTH_TOKEN is used: setting a token alongside
+# id-token: write makes npm prefer the token and skip OIDC exchange.
+#
+# npmjs.com Trusted Publisher registration must match:
+#   Booyaka101 / studio-os / publish.yml
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing git tag to publish (e.g. v0.10.1). Leave empty to use the selected ref.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+
+      # Trusted publishing requires npm >= 11.5.1 and Node >= 22.14.0.
+      # Node 22 still bundles npm 10, so upgrade npm before publishing.
+      - name: Meet the trusted-publishing version floor
+        run: |
+          set -euo pipefail
+          npm install -g npm@^11.5.1
+          node --version
+          npm --version
+
+      # No dependency cache in the publish job to prevent shared cache poisoning.
+      - run: npm ci
+      - run: npm test
+
+      - name: Publish to npm with provenance
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "studio-os@$VERSION" version >/dev/null 2>&1; then
+            echo "studio-os@$VERSION is already on the registry, nothing to do." >> "$GITHUB_STEP_SUMMARY"
+          else
+            npm publish --provenance --access public
+            echo "Published studio-os@$VERSION with provenance." >> "$GITHUB_STEP_SUMMARY"
+          fi
