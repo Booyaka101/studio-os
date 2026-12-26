@@ -16,7 +16,7 @@ Deployment target: one Docker container (or `npm start`) on a $5 VPS or a spare 
   No frontend build step. No paid APIs. Everything works offline except Stripe/SMTP.
 - `node:test` + supertest for tests. Dockerfile + docker-compose.yml. `.env` config
   (dotenv), `data/studio.db` SQLite file.
-- License MIT. Repo layout: `src/` (server), `src/routes/`, `src/db/` (schema+migrations+queries),
+- License AGPL-3.0-or-later (commercial license also available; earlier MIT releases remain MIT). Repo layout: `src/` (server), `src/routes/`, `src/db/` (schema+migrations+queries),
   `src/services/`, `views/`, `public/` (css/js/manifest), `test/`, `scripts/` (seed, import),
   `README.md`, `CHANGELOG.md`.
 
