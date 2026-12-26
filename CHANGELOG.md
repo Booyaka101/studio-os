@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.1 - 2026-12-26
+
+- **Licensing:** Dual-licensed under GNU AGPL-3.0-or-later and a Commercial License, with author metadata updated in `package.json` (#76). Earlier MIT-licensed releases remain MIT.
+- **Dependencies:** Updated lockfile dependencies via Dependabot (#72): `express-rate-limit` (`8.7.5` -> `8.7.6`), `marked` (`18.4.1` -> `18.4.2`), `nodemailer` (`10.6.4` -> `10.6.8`), and `stripe` (`23.2.0` -> `23.4.0`), and synced the root `package-lock.json` license field to `AGPL-3.0-or-later`.
+- **Docs:** Upgraded `README.md` to the Booyaka Instrument kit with animated SVG assets and `.github/workflows/readme-telemetry.yml` (#75), refreshed live telemetry SVGs, and tightened the above-the-fold README summary, Docker quickstart, and license note (#77).
+
 ## 0.10.0 - 2026-12-20
 
 **Upgrading:** Back up your SQLite database before upgrading. Schema migration `v20` (`020-invoice-ledger.sql`) runs automatically on startup and adds the `invoice_ledger` table without modifying existing tables.
