@@ -2,7 +2,7 @@
   "title": "Studio OS",
   "repo_slug": "studio-os",
   "category": "SELF-HOSTED / BOOKING",
-  "meta_right": "v0.10.0 · NODE 22+ · AGPL-3.0",
+  "meta_right": "v0.10.1 · NODE 22+ · AGPL-3.0",
   "tagline": "Self-hosted booking, class packs, memberships, and waivers on your own Stripe account. Zero processing markup, zero per-booking fees.",
   "schematic": "web",
   "status": "ok",
@@ -15,7 +15,7 @@
   "buttons": [
     { "label": "LIVE DEMO", "primary": true },
     { "label": "QUICKSTART" },
-    { "label": "RELEASE v0.10.0" }
+    { "label": "RELEASE v0.10.1" }
   ],
   "pipeline": [
     {
@@ -41,7 +41,7 @@
     }
   ],
   "telemetry_chart": {
-    "subtitle": "REPO SNAPSHOT / v0.10.0",
+    "subtitle": "REPO SNAPSHOT / v0.10.1",
     "rows": [
       { "label": "TEST SUITE", "pct": 0.92, "value": "370+ automated tests", "tone": "forest" },
       { "label": "SQL MIGRATIONS", "pct": 0.65, "value": "20 schema migrations", "tone": "neutral" },
