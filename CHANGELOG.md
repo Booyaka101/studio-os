@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.2 - 2026-12-27
+
+- **Packaging:** Added an explicit `files` allowlist (`src`, `views`, `public`, `scripts`) and `test/pack-hygiene.test.js` so published npm tarballs exclude dev, test, docs, and local state files (#80).
+- **CI:** Added `.github/workflows/publish.yml` for npm OIDC Trusted Publishing with provenance and synced `SPEC.md` licensing to `AGPL-3.0-or-later` (#79).
+- **Docs:** Refreshed live README telemetry assets.
+
 ## 0.10.1 - 2026-12-26
 
 - **Licensing:** Dual-licensed under GNU AGPL-3.0-or-later and a Commercial License, with author metadata updated in `package.json` (#76). Earlier MIT-licensed releases remain MIT.
