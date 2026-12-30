@@ -13,9 +13,10 @@ import { createStripeService } from './services/stripe.js';
 import { createTotpService } from './services/totp.js';
 import setupRoutes from './routes/setup.js';
 import authRoutes from './routes/auth.js';
-import publicRoutes from './routes/public.js';
-import workshopsRoutes from './routes/workshops.js';
-import appointmentsRoutes from './routes/appointments.js';
+import publicRoutes, { completeClassBooking } from './routes/public.js';
+import workshopsRoutes, { completeWorkshopRegistration } from './routes/workshops.js';
+import appointmentsRoutes, { completeAppointmentBooking } from './routes/appointments.js';
+import confirmRoutes from './routes/confirm.js';
 import giftCardRoutes from './routes/giftcards.js';
 import embedRoutes from './routes/embed.js';
 import meRoutes from './routes/me.js';
@@ -194,6 +195,10 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
     windowMs: RL_WINDOW, max: 30, env, now,
     message: 'Too many booking attempts from your address - please wait a few minutes and try again.',
   }));
+  app.post('/confirm', createRateLimiter({
+    windowMs: RL_WINDOW, max: 30, env, now,
+    message: 'Too many confirmation attempts from your address - please wait a few minutes and try again.',
+  }));
   app.post('/gift-cards/balance', createRateLimiter({
     windowMs: RL_WINDOW, max: 30, env, now,
     message: 'Too many balance lookup attempts. Please wait 15 minutes and try again.',
@@ -271,6 +276,11 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
   app.use('/workshops', workshopsRoutes(services));
   app.use('/appointments', appointmentsRoutes(services));
   app.use('/gift-cards', giftCardRoutes(services));
+  app.use('/confirm', confirmRoutes(services, {
+    class: completeClassBooking,
+    workshop: completeWorkshopRegistration,
+    appointment: completeAppointmentBooking,
+  }));
   app.use('/', publicRoutes(services));
 
   // 404 + error handler

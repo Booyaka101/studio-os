@@ -147,6 +147,13 @@ export function createMailer({ env = process.env, outboxDir } = {}) {
 // --- templates (plain text, keep it simple and readable) -------------------
 
 export const emails = {
+  bookingConfirmRequired({ studio, label, when, confirmUrl }) {
+    const timeLine = when ? ` on ${when}` : '';
+    return {
+      subject: `Confirm your booking: ${label}${when ? ` - ${when}` : ''}`,
+      text: `Hi,\n\nPlease confirm your request for ${label}${timeLine} at ${studio}:\n${confirmUrl}\n\nThis link expires in 30 minutes. No spot has been reserved and no credits have been used yet. If you didn't request this, you can safely ignore this email.\n\n${studio}`,
+    };
+  },
   bookingConfirmation({ studio, clientName, className, when, paidWith, magicUrl }) {
     return {
       subject: `Booked: ${className} — ${when}`,
