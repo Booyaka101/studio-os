@@ -44,7 +44,13 @@ export default function confirmRoutes(services, handlers) {
   r.post('/', async (req, res, next) => {
     const parsed = parseRequestToken(req, res);
     if (!parsed) return;
-    const handler = handlers[parsed.payload.kind];
+    let handler = null;
+    switch (parsed.payload.kind) {
+      case 'class': handler = handlers.class; break;
+      case 'workshop': handler = handlers.workshop; break;
+      case 'appointment': handler = handlers.appointment; break;
+      default: break;
+    }
     if (!handler) {
       return res.status(400).render('error', {
         title: 'Invalid request',
