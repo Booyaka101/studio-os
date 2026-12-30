@@ -1,0 +1,8 @@
+<%- include('../partials/head', { adminNav: false }) %>
+<article class="narrow">
+  <h2>Check your email</h2>
+  <p>We sent a confirmation link for <strong><%= label %></strong><% if (when) { %> (<%= when %>)<% } %>.</p>
+  <p>Open the link in your inbox and click <strong>Confirm booking</strong> to finish. No spot has been held and no credits have been used yet.</p>
+  <p><small>The link expires in 30 minutes. If you did not submit this request, you can safely ignore the email.</small></p>
+</article>
+<%- include('../partials/foot') %>

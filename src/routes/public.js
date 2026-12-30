@@ -10,22 +10,16 @@ import { validateGiftCard, redeemGiftCard } from '../services/giftcards.js';
 import { addDays, localDateStr, resolveNow } from '../lib/time.js';
 import { applyReferral, rewardReferralIfEligible } from '../services/growth.js';
 import { makeMagicToken } from '../services/auth.js';
+import {
+  findOrCreateClient,
+  needsEmailConfirmation,
+  sendConfirmationRequest,
+  setVerifiedClient,
+} from '../services/confirm.js';
 import { emails } from '../services/mailer.js';
 import { isEmail } from '../lib/email.js';
 import { buildBookingIcs } from '../lib/ics.js';
 import { withBrandedHtml, renderSafeMarkdown } from '../lib/branding.js';
-
-function findOrCreateClient(db, name, email) {
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  const client = db.prepare('SELECT * FROM clients WHERE email = ?').get(cleanEmail);
-  // An existing client keeps their name. The form proves nothing about who's
-  // typing, so it can't be allowed to rename whoever owns the address.
-  if (client) return { client, isNew: false };
-  const info = db.prepare(
-    "INSERT INTO clients (name, email, source) VALUES (?, ?, 'self')"
-  ).run(String(name || cleanEmail.split('@')[0]).trim(), cleanEmail);
-  return { client: db.prepare('SELECT * FROM clients WHERE id = ?').get(info.lastInsertRowid), isNew: true };
-}
 
 function loadInstanceFull(db, id) {
   return db.prepare(
@@ -40,6 +34,147 @@ function loadInstanceFull(db, id) {
      LEFT JOIN locations l ON l.id = ci.location_id
      WHERE ci.id = ?`
   ).get(id);
+}
+
+export async function completeClassBooking(services, req, res, next, { payload, waiverAgree, renderConfirmErr }) {
+  const { db, mailer } = services;
+  const inst = loadInstanceFull(db, payload.instanceId);
+  if (!inst || inst.status !== 'scheduled') {
+    return res.status(404).render('error', { title: 'Not found', message: 'Class not found.' });
+  }
+  const { name, email, spotLabel, payMode, promoCode, ref } = payload;
+  const rawRef = String(ref || (req.session && req.session.refCode) || '').trim().toUpperCase();
+  const wantsOnline = payMode === 'online' && services.stripe.checkoutReady && inst.drop_in_price_cents > 0;
+  const rawPromo = String(promoCode || '').trim();
+  const nowMs = resolveNow(services.now).getTime();
+
+  try {
+    const result = db.transaction(() => {
+      const { client, isNew } = findOrCreateClient(db, name, email);
+      if (isNew && rawRef) {
+        applyReferral(db, rawRef, client.id);
+      }
+      if (!client.waiver_signed_at) {
+        if (!waiverAgree) {
+          throw new BookingError('waiver_required', 'Please read and accept the waiver to book.');
+        }
+        db.prepare('UPDATE clients SET waiver_signed_at = ? WHERE id = ?')
+          .run(new Date(nowMs).toISOString(), client.id);
+      }
+      const booked = book(db, client.id, inst.id, {
+        recordDue: true,
+        spotLabel,
+        now: new Date(nowMs).toISOString(),
+      });
+      if (!booked.waitlisted && booked.booking.paid_with !== 'drop_in_manual') {
+        rewardReferralIfEligible(db, client.id);
+      }
+      let promoResult = null;
+      if (!booked.waitlisted && booked.booking.paid_with === 'drop_in_manual' && booked.paymentId && rawPromo) {
+        promoResult = validatePromo(db, rawPromo, 'drop_in', inst.drop_in_price_cents);
+        if (!promoResult.valid) {
+          throw new BookingError('invalid_promo', promoResult.error);
+        }
+        db.prepare(
+          'UPDATE payments SET amount_cents = ?, promo_code_id = ?, discount_cents = ? WHERE id = ?'
+        ).run(promoResult.finalCents, promoResult.promo.id, promoResult.discountCents, booked.paymentId);
+      }
+      audit(db, client.email, booked.waitlisted ? 'waitlist_join' : 'booking_create',
+        `instance:${inst.id} booking:${booked.booking.id}`);
+      return { client, isNew, ...booked, promoResult };
+    })();
+    if (result.isNew && req.session && req.session.refCode) delete req.session.refCode;
+    if (payload.verifiedByConfirm) setVerifiedClient(req, result.client.id, nowMs);
+
+    let checkoutSession = null;
+    const goOnline = wantsOnline && !result.waitlisted
+      && result.booking.paid_with === 'drop_in_manual' && result.paymentId;
+    if (goOnline) {
+      const amountCents = result.promoResult ? result.promoResult.finalCents : inst.drop_in_price_cents;
+      const discountCents = result.promoResult ? result.promoResult.discountCents : 0;
+      const promo = result.promoResult ? result.promoResult.promo : null;
+      try {
+        checkoutSession = await services.stripe.createDropInCheckout({
+          inst,
+          paymentId: result.paymentId,
+          clientEmail: result.client.email,
+          amountCents,
+          promo,
+          discountCents,
+          baseUrl: services.baseUrl(req),
+          currency: getSetting(db, 'currency', 'HKD'),
+        });
+      } catch (err) {
+        cancelBooking(db, result.booking.id, { forceRefund: true, allowPast: true });
+        audit(db, result.client.email, 'stripe_checkout_failed', `instance:${inst.id} booking:${result.booking.id}`);
+        return renderConfirmErr('Could not start online payment. Please try again or pay at the studio.', 502);
+      }
+    }
+
+    const baseUrl = services.baseUrl(req);
+    const token = makeMagicToken(db, result.client.id, { now: nowMs });
+    const magicUrl = `${baseUrl}/me?token=${token}`;
+    const when = res.locals.fmtDt(inst.starts_at);
+    const studio = getSetting(db, 'studio_name', 'the studio');
+    const paidWithLabel = goOnline ? 'drop in online' : result.booking.paid_with.replace(/_/g, ' ');
+    const baseTpl = result.waitlisted
+      ? emails.waitlisted({ studio, clientName: result.client.name, className: inst.class_name, when, magicUrl })
+      : emails.bookingConfirmation({
+          studio, clientName: result.client.name, className: inst.class_name, when,
+          paidWith: paidWithLabel, magicUrl,
+        });
+    const tpl = withBrandedHtml(db, baseTpl, {
+      ctaUrl: magicUrl,
+      ctaLabel: result.waitlisted ? 'Manage waitlist' : 'Manage booking',
+    });
+    const ics = result.waitlisted
+      ? undefined
+      : buildBookingIcs({ booking: result.booking, instance: inst, client: result.client, studio, baseUrl, method: 'REQUEST' });
+    mailer.send({ to: result.client.email, ...tpl, ics });
+
+    if (checkoutSession) {
+      return res.redirect(303, checkoutSession.url);
+    }
+
+    // Same order promoteNext() uses to pick who gets the next free spot.
+    const b = result.booking;
+    const waitlistPosition = result.waitlisted ? db.prepare(
+      `SELECT COUNT(*) c FROM bookings WHERE class_instance_id = ? AND status = 'waitlist'
+         AND (created_at < ? OR (created_at = ? AND id <= ?))`
+    ).get(inst.id, b.created_at, b.created_at, b.id).c : null;
+
+    const dueAmountCents = result.promoResult ? result.promoResult.finalCents : inst.drop_in_price_cents;
+
+    // Booking needs nothing but an email, so the link can't go on screen when
+    // it can go to the inbox: anyone who knows a client's address could book
+    // a class in their name and walk off with their self-service link.
+    return res.render('public/book_result', {
+      title: result.waitlisted ? 'Waitlisted' : 'Booked',
+      inst,
+      result,
+      dueAmountCents,
+      magicUrl: mailer.smtpConfigured ? null : magicUrl,
+      icsUrl: (!mailer.smtpConfigured && !result.waitlisted)
+        ? `/me/booking/${result.booking.id}.ics?token=${encodeURIComponent(token)}`
+        : null,
+      waitlistPosition,
+    });
+  } catch (err) {
+    if (err instanceof BookingError) {
+      const messages = {
+        waiver_required: 'Please read and accept the waiver to book.',
+        already_booked: 'You already have a booking for this class. Check your email for your management link.',
+        in_past: 'This class has already started.',
+        class_cancelled: 'This class has been cancelled.',
+        no_credits: 'Your pass no longer has enough credits.',
+        invalid_spot: 'Selected spot is not valid for this class.',
+        spot_taken: 'That spot was just taken. Please pick another.',
+        invalid_promo: err.message,
+      };
+      return renderConfirmErr(messages[err.code] || err.message, err.code === 'invalid_promo' ? 400 : 409);
+    }
+    throw err;
+  }
 }
 
 export default function publicRoutes(services) {
@@ -125,7 +260,6 @@ export default function publicRoutes(services) {
     }
     const { name, email, waiver_agree, spot_label, pay_mode, promo_code, ref, referral_code } = req.body;
     const rawRef = String(ref || referral_code || (req.session && req.session.refCode) || '').trim().toUpperCase();
-    const wantsOnline = pay_mode === 'online' && services.stripe.checkoutReady && inst.drop_in_price_cents > 0;
     const rawPromo = String(promo_code || '').trim();
     const renderErr = (error, status = 400) => res.status(status).render('public/class', {
       title: inst.class_name, inst, full: inst.booked_count >= inst.capacity,
@@ -137,129 +271,34 @@ export default function publicRoutes(services) {
 
     if (!isEmail(email)) return renderErr('A valid email is required.');
 
-    try {
-      const result = db.transaction(() => {
-        const { client, isNew } = findOrCreateClient(db, name, email);
-        if (isNew && rawRef) {
-          applyReferral(db, rawRef, client.id);
-        }
-        if (!client.waiver_signed_at) {
-          if (!waiver_agree) {
-            const e = new BookingError('waiver_required', 'Please read and accept the waiver to book.');
-            throw e;
-          }
-          db.prepare('UPDATE clients SET waiver_signed_at = ? WHERE id = ?')
-            .run(new Date().toISOString(), client.id);
-        }
-        const booked = book(db, client.id, inst.id, { recordDue: true, spotLabel: spot_label });
-        if (!booked.waitlisted && booked.booking.paid_with !== 'drop_in_manual') {
-          rewardReferralIfEligible(db, client.id);
-        }
-        let promoResult = null;
-        if (!booked.waitlisted && booked.booking.paid_with === 'drop_in_manual' && booked.paymentId && rawPromo) {
-          promoResult = validatePromo(db, rawPromo, 'drop_in', inst.drop_in_price_cents);
-          if (!promoResult.valid) {
-            throw new BookingError('invalid_promo', promoResult.error);
-          }
-          db.prepare(
-            'UPDATE payments SET amount_cents = ?, promo_code_id = ?, discount_cents = ? WHERE id = ?'
-          ).run(promoResult.finalCents, promoResult.promo.id, promoResult.discountCents, booked.paymentId);
-        }
-        audit(db, client.email, booked.waitlisted ? 'waitlist_join' : 'booking_create',
-          `instance:${inst.id} booking:${booked.booking.id}`);
-        return { client, isNew, ...booked, promoResult };
-      })();
-      if (result.isNew && req.session && req.session.refCode) delete req.session.refCode;
-
-      let checkoutSession = null;
-      const goOnline = wantsOnline && !result.waitlisted
-        && result.booking.paid_with === 'drop_in_manual' && result.paymentId;
-      if (goOnline) {
-        const amountCents = result.promoResult ? result.promoResult.finalCents : inst.drop_in_price_cents;
-        const discountCents = result.promoResult ? result.promoResult.discountCents : 0;
-        const promo = result.promoResult ? result.promoResult.promo : null;
-        try {
-          checkoutSession = await services.stripe.createDropInCheckout({
-            inst,
-            paymentId: result.paymentId,
-            clientEmail: result.client.email,
-            amountCents,
-            promo,
-            discountCents,
-            baseUrl: services.baseUrl(req),
-            currency: getSetting(db, 'currency', 'HKD'),
-          });
-        } catch (err) {
-          cancelBooking(db, result.booking.id, { forceRefund: true, allowPast: true });
-          audit(db, result.client.email, 'stripe_checkout_failed', `instance:${inst.id} booking:${result.booking.id}`);
-          return renderErr('Could not start online payment. Please try again or pay at the studio.', 502);
-        }
-      }
-
-      const baseUrl = services.baseUrl(req);
-      const token = makeMagicToken(db, result.client.id);
-      const magicUrl = `${baseUrl}/me?token=${token}`;
-      const when = res.locals.fmtDt(inst.starts_at);
-      const studio = getSetting(db, 'studio_name', 'the studio');
-      const paidWithLabel = goOnline ? 'drop in online' : result.booking.paid_with.replace(/_/g, ' ');
-      const baseTpl = result.waitlisted
-        ? emails.waitlisted({ studio, clientName: result.client.name, className: inst.class_name, when, magicUrl })
-        : emails.bookingConfirmation({
-            studio, clientName: result.client.name, className: inst.class_name, when,
-            paidWith: paidWithLabel, magicUrl,
-          });
-      const tpl = withBrandedHtml(db, baseTpl, {
-        ctaUrl: magicUrl,
-        ctaLabel: result.waitlisted ? 'Manage waitlist' : 'Manage booking',
+    const payload = {
+      kind: 'class',
+      instanceId: inst.id,
+      name: String(name || '').trim().slice(0, 120),
+      email: String(email).trim().toLowerCase(),
+      spotLabel: spot_label ? String(spot_label).trim().slice(0, 40) : '',
+      payMode: pay_mode === 'online' ? 'online' : 'manual',
+      promoCode: rawPromo.slice(0, 64),
+      ref: rawRef.slice(0, 40),
+    };
+    const nowMs = resolveNow(services.now).getTime();
+    if (needsEmailConfirmation(db, mailer, req, payload.email, nowMs)) {
+      return sendConfirmationRequest({
+        services,
+        req,
+        res,
+        email: payload.email,
+        label: inst.class_name,
+        when: res.locals.fmtDt(inst.starts_at),
+        payload: { ...payload, verifiedByConfirm: true },
       });
-      const ics = result.waitlisted
-        ? undefined
-        : buildBookingIcs({ booking: result.booking, instance: inst, client: result.client, studio, baseUrl, method: 'REQUEST' });
-      mailer.send({ to: result.client.email, ...tpl, ics });
-
-      if (checkoutSession) {
-        return res.redirect(303, checkoutSession.url);
-      }
-
-      // Same order promoteNext() uses to pick who gets the next free spot.
-      const b = result.booking;
-      const waitlistPosition = result.waitlisted ? db.prepare(
-        `SELECT COUNT(*) c FROM bookings WHERE class_instance_id = ? AND status = 'waitlist'
-           AND (created_at < ? OR (created_at = ? AND id <= ?))`
-      ).get(inst.id, b.created_at, b.created_at, b.id).c : null;
-
-      const dueAmountCents = result.promoResult ? result.promoResult.finalCents : inst.drop_in_price_cents;
-
-      // Booking needs nothing but an email, so the link can't go on screen when
-      // it can go to the inbox: anyone who knows a client's address could book
-      // a class in their name and walk off with their self-service link.
-      res.render('public/book_result', {
-        title: result.waitlisted ? 'Waitlisted' : 'Booked',
-        inst,
-        result,
-        dueAmountCents,
-        magicUrl: mailer.smtpConfigured ? null : magicUrl,
-        icsUrl: (!mailer.smtpConfigured && !result.waitlisted)
-          ? `/me/booking/${result.booking.id}.ics?token=${encodeURIComponent(token)}`
-          : null,
-        waitlistPosition,
-      });
-    } catch (err) {
-      if (err instanceof BookingError) {
-        const messages = {
-          waiver_required: 'Please read and accept the waiver to book.',
-          already_booked: 'You already have a booking for this class. Check your email for your management link.',
-          in_past: 'This class has already started.',
-          class_cancelled: 'This class has been cancelled.',
-          no_credits: 'Your pass no longer has enough credits.',
-          invalid_spot: 'Selected spot is not valid for this class.',
-          spot_taken: 'That spot was just taken. Please pick another.',
-          invalid_promo: err.message,
-        };
-        return renderErr(messages[err.code] || err.message, err.code === 'invalid_promo' ? 400 : 409);
-      }
-      throw err;
     }
+
+    return completeClassBooking(services, req, res, next, {
+      payload,
+      waiverAgree: waiver_agree,
+      renderConfirmErr: renderErr,
+    });
   });
 
   const buyCatalog = () => ({

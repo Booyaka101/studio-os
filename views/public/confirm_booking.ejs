@@ -1,0 +1,23 @@
+<%- include('../partials/head', { adminNav: false }) %>
+<article class="narrow">
+  <h2>Confirm your booking</h2>
+  <p><strong><%= summary.heading %></strong><% if (summary.detail) { %> <%= summary.detail %><% } %></p>
+  <% if (summary.when) { %><p>When: <strong><%= summary.when %></strong></p><% } %>
+  <p>Email: <%= summary.email %></p>
+  <% if (error) { %><p class="flash error" role="alert"><%= error %></p><% } %>
+  <form method="post" action="/confirm"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="token" value="<%= token %>">
+    <% if (summary.needsWaiver) { %>
+      <fieldset>
+        <legend>Liability waiver</legend>
+        <div class="waiver-box"><%- summary.waiverHtml %></div>
+        <label>
+          <input type="checkbox" name="waiver_agree" value="1" required>
+          I have read and accept the waiver
+        </label>
+      </fieldset>
+    <% } %>
+    <button type="submit">Confirm booking</button>
+  </form>
+</article>
+<%- include('../partials/foot') %>

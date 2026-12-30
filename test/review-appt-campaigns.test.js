@@ -147,21 +147,21 @@ test('POST /appointments/:typeId/book hides on-screen .ics link when SMTP is ena
   assert.doesNotMatch(page.text, /href="javascript:/i);
   assert.match(page.text, /href="#"/);
 
-  // POST 400 error re-render also sanitizes waiver HTML.
+  // POST 400 error re-render (missing slot) also sanitizes waiver HTML.
   const agent = request.agent(app);
   const csrf = await csrfToken(agent, `/appointments/${type.id}`);
   const errPage = await agent.post(`/appointments/${type.id}/book`).type('form').send({
     name: 'Test Client',
     email: 'test@example.com',
-    slot: `${instId}|2026-06-08T01:00:00Z|`,
     _csrf: csrf,
   });
   assert.equal(errPage.status, 400);
   assert.doesNotMatch(errPage.text, /<script>alert\(1\)<\/script>/);
   assert.doesNotMatch(errPage.text, /<img\b[^>]*onerror=/i);
   assert.doesNotMatch(errPage.text, /href="javascript:/i);
+  assert.match(errPage.text, /href="#"/);
 
-  // Successful booking with SMTP configured omits on-screen .ics and magicUrl links.
+  // Successful booking with SMTP configured requires inbox confirmation and omits .ics/magicUrl links.
   const ok = await agent.post(`/appointments/${type.id}/book`).type('form').send({
     name: 'Test Client',
     email: 'test@example.com',
@@ -173,7 +173,24 @@ test('POST /appointments/:typeId/book hides on-screen .ics link when SMTP is ena
   assert.doesNotMatch(ok.text, /\.ics/);
   assert.doesNotMatch(ok.text, /My account/);
   assert.equal(sent.length, 1);
-  assert.ok(sent[0].ics);
+  const confirmPath = sent[0].text.match(/\/confirm\?token=[^\s]+/)[0];
+  const preview = await agent.get(confirmPath);
+  assert.equal(preview.status, 200);
+  assert.doesNotMatch(preview.text, /<script>alert\(1\)<\/script>/);
+  assert.doesNotMatch(preview.text, /<img\b[^>]*onerror=/i);
+  assert.doesNotMatch(preview.text, /href="javascript:/i);
+  const confirmCsrf = preview.text.match(/name="_csrf" value="([^"]+)"/)[1];
+  const confirmToken = decodeURIComponent(confirmPath.split('token=')[1]);
+  const confirmed = await agent.post('/confirm').type('form').send({
+    token: confirmToken,
+    waiver_agree: '1',
+    _csrf: confirmCsrf,
+  });
+  assert.equal(confirmed.status, 200);
+  assert.doesNotMatch(confirmed.text, /\.ics/);
+  assert.doesNotMatch(confirmed.text, /My account/);
+  assert.equal(sent.length, 2);
+  assert.ok(sent[1].ics);
 });
 
 test('POST /appointments/:typeId/book cancels pending appointment if Stripe Checkout creation throws', async (t) => {

@@ -257,7 +257,8 @@ test('dropUnbookedFutureInstances avoids FK failure when instances have cancelle
     _csrf, class_type_id: String(ct), instructor_id: String(instrId), weekday: '3', start_time: '18:00',
   });
   const rule = db.prepare('SELECT * FROM schedule_rules').get();
-  const instances = db.prepare('SELECT * FROM class_instances WHERE rule_id = ? ORDER BY starts_at').all(rule.id);
+  const instances = db.prepare('SELECT * FROM class_instances WHERE rule_id = ? AND starts_at > ? ORDER BY starts_at')
+    .all(rule.id, new Date().toISOString());
   assert.ok(instances.length >= 2);
 
   const c1 = makeClient(db, { email: 'cancelled@ops.test' });

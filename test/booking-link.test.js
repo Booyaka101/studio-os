@@ -18,7 +18,7 @@ async function bookAs(app, instanceId, email) {
   return agent.post(`/class/${instanceId}/book`).type('form').send({ _csrf, email, waiver_agree: '1' });
 }
 
-test('with SMTP on, booking in someone else\'s name does not reveal their link', async () => {
+test('with SMTP on, booking in someone else\'s name sends a confirmation link without booking or revealing /me?token=', async () => {
   const db = testDb();
   makeClient(db, { email: 'member@test.hk', name: 'Member' });
   const inst = makeInstance(db, makeClassType(db));
@@ -28,11 +28,12 @@ test('with SMTP on, booking in someone else\'s name does not reveal their link',
 
   assert.equal(res.status, 200);
   assert.doesNotMatch(res.text, /\/me\?token=/);
-  assert.match(res.text, /on its way/);
-  // The owner of the address still gets their link, by email.
+  assert.match(res.text, /Check your email/);
+  assert.equal(db.prepare('SELECT COUNT(*) c FROM bookings').get().c, 0);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, 'member@test.hk');
-  assert.match(sent[0].text, /\/me\?token=/);
+  assert.match(sent[0].text, /\/confirm\?token=/);
+  assert.doesNotMatch(sent[0].text, /\/me\?token=/);
 });
 
 test('with SMTP off, the link is still shown so the studio works offline', async () => {

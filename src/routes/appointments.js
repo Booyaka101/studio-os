@@ -5,6 +5,12 @@ import { buildAppointmentIcs } from '../lib/ics.js';
 import { renderSafeMarkdown, withBrandedHtml } from '../lib/branding.js';
 import { resolveNow } from '../lib/time.js';
 import { makeMagicToken, verifyMagicToken } from '../services/auth.js';
+import {
+  findOrCreateClient,
+  needsEmailConfirmation,
+  sendConfirmationRequest,
+  setVerifiedClient,
+} from '../services/confirm.js';
 import { listLocations } from '../services/locations.js';
 import { emails } from '../services/mailer.js';
 import {
@@ -16,16 +22,6 @@ import {
   getAvailableSlots,
   listAppointmentTypes,
 } from '../services/appointments.js';
-
-function findOrCreateClient(db, name, email) {
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  const client = db.prepare('SELECT * FROM clients WHERE email = ?').get(cleanEmail);
-  if (client) return client;
-  const info = db.prepare(
-    "INSERT INTO clients (name, email, source) VALUES (?, ?, 'self')"
-  ).run(String(name || cleanEmail.split('@')[0]).trim(), cleanEmail);
-  return db.prepare('SELECT * FROM clients WHERE id = ?').get(info.lastInsertRowid);
-}
 
 function parseSlotInput(body) {
   if (body.slot) {
@@ -43,6 +39,123 @@ function parseSlotInput(body) {
     startsAt: String(body.starts_at || '').trim(),
     locationId: body.location_id ? Number(body.location_id) : null,
   };
+}
+
+export async function completeAppointmentBooking(services, req, res, next, { payload, waiverAgree, renderConfirmErr }) {
+  const { db, mailer } = services;
+  const type = getAppointmentType(db, payload.typeId);
+  if (!type || !type.active) {
+    return res.status(404).render('error', { title: 'Not found', message: 'Appointment type not found.' });
+  }
+  const nowDate = resolveNow(services.now);
+  const nowIso = nowDate.toISOString();
+  const { name, email, notes, payMode, instructorId, locationId, startsAt } = payload;
+
+  try {
+    const result = db.transaction(() => {
+      const { client } = findOrCreateClient(db, name, email);
+      if (!client.waiver_signed_at) {
+        if (!waiverAgree) {
+          throw new AppointmentError('waiver_required', 'Please read and accept the waiver to book.');
+        }
+        db.prepare('UPDATE clients SET waiver_signed_at = ? WHERE id = ?')
+          .run(nowIso.replace(/\.\d{3}Z$/, 'Z'), client.id);
+      }
+      const appointment = bookAppointment(db, {
+        appointmentTypeId: type.id,
+        instructorId,
+        locationId,
+        clientId: client.id,
+        startsAt,
+        notes,
+        nowIso,
+      });
+      audit(
+        db,
+        client.email,
+        'appointment_book',
+        `appointment:${appointment.id} type:${type.id}`,
+      );
+      return { client, appointment };
+    })();
+    if (payload.verifiedByConfirm) setVerifiedClient(req, result.client.id, nowDate.getTime());
+
+    const wantsOnline = payMode === 'online'
+      && services.stripe.checkoutReady
+      && type.price_cents > 0;
+
+    let checkoutSession = null;
+    if (wantsOnline) {
+      try {
+        checkoutSession = await services.stripe.createAppointmentCheckout({
+          appointment: result.appointment,
+          appointmentType: type,
+          clientEmail: result.client.email,
+          baseUrl: services.baseUrl(req),
+          currency: getSetting(db, 'currency', 'HKD'),
+        });
+      } catch (err) {
+        try {
+          cancelAppointment(db, result.appointment.id, { nowIso });
+        } catch (_) {
+          // Best-effort cleanup if cancellation fails.
+        }
+        return next(err);
+      }
+    }
+
+    const baseUrl = services.baseUrl(req);
+    const token = makeMagicToken(db, result.client.id, { now: nowDate.getTime() });
+    const magicUrl = `${baseUrl}/me?token=${token}`;
+    const baseIcsUrl = `/appointments/booking/${result.appointment.id}.ics?token=${encodeURIComponent(token)}`;
+    const when = `${res.locals.fmtDt(result.appointment.starts_at)} - ${res.locals.fmtDt(result.appointment.ends_at)}`;
+    const studio = getSetting(db, 'studio_name', 'the studio') || 'the studio';
+    let paymentNote = 'Pay at studio';
+    if (type.price_cents === 0) paymentNote = 'Complimentary (free)';
+    else if (wantsOnline) paymentNote = 'Online payment (Stripe)';
+
+    const baseTpl = emails.appointmentConfirmation({
+      studio,
+      clientName: result.client.name,
+      typeName: type.name,
+      instructorName: result.appointment.instructor_name,
+      when,
+      locationName: result.appointment.location_name,
+      paymentNote,
+      magicUrl,
+    });
+    const tpl = withBrandedHtml(db, baseTpl, {
+      ctaUrl: magicUrl,
+      ctaLabel: 'View account',
+    });
+    const ics = buildAppointmentIcs({
+      appointment: result.appointment,
+      client: result.client,
+      studio,
+      baseUrl,
+      method: 'REQUEST',
+      now: nowDate,
+    });
+    mailer.send({ to: result.client.email, ...tpl, ics });
+
+    if (checkoutSession) {
+      return res.redirect(303, checkoutSession.url);
+    }
+
+    return res.render('public/appointment_result', {
+      title: 'Session booked',
+      appointment: result.appointment,
+      appointmentType: type,
+      magicUrl: mailer.smtpConfigured ? null : magicUrl,
+      icsUrl: !mailer.smtpConfigured ? baseIcsUrl : null,
+    });
+  } catch (err) {
+    if (err instanceof AppointmentError) {
+      const status = err.code === 'waiver_required' ? 400 : 409;
+      return renderConfirmErr(err.message, status);
+    }
+    throw err;
+  }
 }
 
 export default function appointmentsRoutes(services) {
@@ -187,110 +300,34 @@ export default function appointmentsRoutes(services) {
       return renderErr('Please select an available time slot.');
     }
 
-    try {
-      const result = db.transaction(() => {
-        const client = findOrCreateClient(db, name, email);
-        if (!client.waiver_signed_at) {
-          if (!waiver_agree) {
-            throw new AppointmentError('waiver_required', 'Please read and accept the waiver to book.');
-          }
-          db.prepare('UPDATE clients SET waiver_signed_at = ? WHERE id = ?')
-            .run(nowIso.replace(/\.\d{3}Z$/, 'Z'), client.id);
-        }
-        const appointment = bookAppointment(db, {
-          appointmentTypeId: type.id,
-          instructorId: parsedSlot.instructorId,
-          locationId: parsedSlot.locationId,
-          clientId: client.id,
-          startsAt: parsedSlot.startsAt,
-          notes,
-          nowIso,
-        });
-        audit(
-          db,
-          client.email,
-          'appointment_book',
-          `appointment:${appointment.id} type:${type.id}`,
-        );
-        return { client, appointment };
-      })();
-
-      const wantsOnline = pay_mode === 'online'
-        && services.stripe.checkoutReady
-        && type.price_cents > 0;
-
-      let checkoutSession = null;
-      if (wantsOnline) {
-        try {
-          checkoutSession = await services.stripe.createAppointmentCheckout({
-            appointment: result.appointment,
-            appointmentType: type,
-            clientEmail: result.client.email,
-            baseUrl: services.baseUrl(req),
-            currency: getSetting(db, 'currency', 'HKD'),
-          });
-        } catch (err) {
-          try {
-            cancelAppointment(db, result.appointment.id, { nowIso });
-          } catch (_) {
-            // Best-effort cleanup if cancellation fails.
-          }
-          return next(err);
-        }
-      }
-
-      const baseUrl = services.baseUrl(req);
-      const token = makeMagicToken(db, result.client.id, { now: nowDate.getTime() });
-      const magicUrl = `${baseUrl}/me?token=${token}`;
-      const baseIcsUrl = `/appointments/booking/${result.appointment.id}.ics?token=${encodeURIComponent(token)}`;
-      const when = `${res.locals.fmtDt(result.appointment.starts_at)} - ${res.locals.fmtDt(result.appointment.ends_at)}`;
-      const studio = getSetting(db, 'studio_name', 'the studio') || 'the studio';
-      let paymentNote = 'Pay at studio';
-      if (type.price_cents === 0) paymentNote = 'Complimentary (free)';
-      else if (wantsOnline) paymentNote = 'Online payment (Stripe)';
-
-      const baseTpl = emails.appointmentConfirmation({
-        studio,
-        clientName: result.client.name,
-        typeName: type.name,
-        instructorName: result.appointment.instructor_name,
-        when,
-        locationName: result.appointment.location_name,
-        paymentNote,
-        magicUrl,
+    const payload = {
+      kind: 'appointment',
+      typeId: type.id,
+      name: String(name || '').trim().slice(0, 120),
+      email: String(email).trim().toLowerCase(),
+      notes: String(notes || '').trim().slice(0, 500),
+      payMode: pay_mode === 'online' ? 'online' : 'manual',
+      instructorId: parsedSlot.instructorId,
+      locationId: parsedSlot.locationId,
+      startsAt: parsedSlot.startsAt,
+    };
+    if (needsEmailConfirmation(db, mailer, req, payload.email, nowDate.getTime())) {
+      return sendConfirmationRequest({
+        services,
+        req,
+        res,
+        email: payload.email,
+        label: type.name,
+        when: res.locals.fmtDt(parsedSlot.startsAt),
+        payload: { ...payload, verifiedByConfirm: true },
       });
-      const tpl = withBrandedHtml(db, baseTpl, {
-        ctaUrl: magicUrl,
-        ctaLabel: 'View account',
-      });
-      const ics = buildAppointmentIcs({
-        appointment: result.appointment,
-        client: result.client,
-        studio,
-        baseUrl,
-        method: 'REQUEST',
-        now: nowDate,
-      });
-      mailer.send({ to: result.client.email, ...tpl, ics });
-
-      if (checkoutSession) {
-        return res.redirect(303, checkoutSession.url);
-      }
-
-      res.render('public/appointment_result', {
-        title: 'Session booked',
-        appointment: result.appointment,
-        appointmentType: type,
-        magicUrl: mailer.smtpConfigured ? null : magicUrl,
-        icsUrl: !mailer.smtpConfigured ? baseIcsUrl : null,
-      });
-    } catch (err) {
-      if (err instanceof AppointmentError) {
-        const status = err.code === 'waiver_required' ? 400 : 409;
-        return renderErr(err.message, status);
-      }
-      throw err;
     }
+
+    return completeAppointmentBooking(services, req, res, next, {
+      payload,
+      waiverAgree: waiver_agree,
+      renderConfirmErr: renderErr,
+    });
   });
 
   return r;

@@ -277,7 +277,16 @@ test('SMTP on: book_result does not leak magic or ics token links', async () => 
   assert.doesNotMatch(res.text, /token=/);
   assert.doesNotMatch(res.text, /\.ics\?token=/);
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].ics.method, 'REQUEST');
+  const confirmPath = sent[0].text.match(/\/confirm\?token=[^\s]+/)[0];
+  const confirmCsrf = await csrfToken(agent, confirmPath);
+  const confirmToken = decodeURIComponent(confirmPath.split('token=')[1]);
+  const done = await agent.post('/confirm').type('form')
+    .send({ token: confirmToken, waiver_agree: '1', _csrf: confirmCsrf });
+  assert.equal(done.status, 200);
+  assert.doesNotMatch(done.text, /token=/);
+  assert.doesNotMatch(done.text, /\.ics\?token=/);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].ics.method, 'REQUEST');
 });
 
 test('/me/calendar.ics, /me/booking/:id.ics, and /me/preferences auth, feed filtering, and opt-out', async () => {

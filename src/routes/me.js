@@ -1,6 +1,7 @@
 // Client self-service via signed magic links. No passwords.
 import { Router } from 'express';
 import { verifyMagicToken } from '../services/auth.js';
+import { setVerifiedClient } from '../services/confirm.js';
 import { cancelBooking, BookingError } from '../services/booking.js';
 import { pendingFees } from '../services/fees.js';
 import { getSetting, audit } from '../db/index.js';
@@ -42,6 +43,7 @@ export default function meRoutes(services) {
       }
       return null;
     }
+    setVerifiedClient(req, client.id, resolveNow(services.now).getTime());
     return { client, token };
   }
 
