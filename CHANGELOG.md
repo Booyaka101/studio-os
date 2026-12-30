@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.3 - 2026-12-30
+
+- **Security:** When SMTP is configured, public class, workshop, and appointment booking forms now require inbox confirmation before deducting membership or class-pack credits, recording waivers, or reserving seats, unless the browser session has already verified that email address (via `/me?token=...` or a prior confirmation) (#82). Adds read-only `GET /confirm` previews, CSRF-protected and rate-limited `POST /confirm`, and shared `src/services/confirm.js` with no DB migration.
+
 ## 0.10.2 - 2026-12-27
 
 - **Packaging:** Added an explicit `files` allowlist (`src`, `views`, `public`, `scripts`) and `test/pack-hygiene.test.js` so published npm tarballs exclude dev, test, docs, and local state files (#80).
