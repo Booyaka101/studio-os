@@ -31,7 +31,7 @@
     "express": "^5.2.1",
     "express-rate-limit": "^8.7.0",
     "marked": "^18.0.14",
-    "nodemailer": "^10.0.10",
+    "nodemailer": "^11.4.1",
     "stripe": "^23.0.0"
   },
   "devDependencies": {
