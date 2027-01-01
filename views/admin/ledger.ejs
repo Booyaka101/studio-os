@@ -215,9 +215,9 @@
           <td><code><%= s.reference %></code></td>
           <td><span class="badge <%= statusBadge(s.status) %>"><%= s.status %></span></td>
           <td><%= s.currency || '-' %></td>
-          <td class="tabular-nums"><%= s.currency ? moneyInCurrency(s.expectedCents, s.currency) : s.expectedCents %></td>
-          <td class="tabular-nums"><%= s.currency ? moneyInCurrency(s.receivedCents, s.currency) : s.receivedCents %></td>
-          <td class="tabular-nums"><%= s.currency ? moneyInCurrency(s.differenceCents, s.currency) : s.differenceCents %></td>
+          <td class="tabular-nums"><%= s.currency ? moneyInCurrency(s.expectedCents, s.currency) : `${s.expectedCents} cents` %></td>
+          <td class="tabular-nums"><%= s.currency ? moneyInCurrency(s.receivedCents, s.currency) : `${s.receivedCents} cents` %></td>
+          <td class="tabular-nums"><%= s.currency ? moneyInCurrency(s.differenceCents, s.currency) : `${s.differenceCents} cents` %></td>
           <td><%= s.invoiceNos.join(', ') || '-' %></td>
           <td><%= s.bankIds.join(', ') || '-' %></td>
           <td><small><%= s.reason || '' %></small></td>
