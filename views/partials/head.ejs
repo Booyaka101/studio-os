@@ -63,7 +63,7 @@
 <%
   const studioRoutes = ['/admin/schedule', '/admin/workshops', '/admin/appointments', '/admin/rules', '/admin/class-types', '/admin/spots', '/admin/locations'];
   const peopleRoutes = ['/admin/clients', '/admin/instructors', '/admin/subs', '/admin/campaigns'];
-  const commerceRoutes = ['/admin/products', '/admin/promos', '/admin/gift-cards', '/admin/reports'];
+  const commerceRoutes = ['/admin/products', '/admin/promos', '/admin/gift-cards', '/admin/ledger', '/admin/reports'];
   const systemRoutes = ['/admin/import', '/admin/settings', '/staff/security'];
 %>
 <nav class="container admin-nav" aria-label="Admin navigation">
@@ -103,6 +103,7 @@
           <li><a href="/admin/products" class="<%= isNavActive('/admin/products') ? 'active' : '' %>">Products</a></li>
           <li><a href="/admin/promos" class="<%= isNavActive('/admin/promos') ? 'active' : '' %>">Promos</a></li>
           <li><a href="/admin/gift-cards" class="<%= isNavActive('/admin/gift-cards') ? 'active' : '' %>">Gift cards</a></li>
+          <li><a href="/admin/ledger" class="<%= isNavActive('/admin/ledger') ? 'active' : '' %>">Ledger</a></li>
           <li><a href="/admin/reports" class="<%= isNavActive('/admin/reports') ? 'active' : '' %>">Reports</a></li>
         </ul>
       </details>

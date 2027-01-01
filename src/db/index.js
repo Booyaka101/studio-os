@@ -27,6 +27,7 @@ const MIGRATIONS = [
   { version: 18, file: '018-campaigns.sql' },
   { version: 19, file: '019-sub-intake.sql' },
   { version: 20, file: '020-invoice-ledger.sql' },
+  { version: 21, file: '021-bank-transfer-method.sql', disableForeignKeys: true },
 ];
 
 const DEFAULT_SETTINGS = {
@@ -77,11 +78,23 @@ function migrate(db) {
   for (const m of MIGRATIONS) {
     if (applied.has(m.version)) continue;
     const sql = fs.readFileSync(path.join(__dirname, m.file), 'utf8');
-    db.transaction(() => {
-      db.exec(sql);
-      db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)')
-        .run(m.version, new Date().toISOString());
-    })();
+    // PRAGMA foreign_keys is a no-op inside a transaction in SQLite.
+    if (m.disableForeignKeys) db.pragma('foreign_keys = OFF');
+    try {
+      db.transaction(() => {
+        db.exec(sql);
+        if (m.disableForeignKeys) {
+          const fkErrors = db.pragma('foreign_key_check');
+          if (fkErrors.length > 0) {
+            throw new Error(`Foreign key check failed in migration ${m.version}: ${JSON.stringify(fkErrors)}`);
+          }
+        }
+        db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)')
+          .run(m.version, new Date().toISOString());
+      })();
+    } finally {
+      if (m.disableForeignKeys) db.pragma('foreign_keys = ON');
+    }
   }
   // seed default settings (INSERT OR IGNORE keeps existing values)
   const ins = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');

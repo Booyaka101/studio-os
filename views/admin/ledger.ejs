@@ -1,0 +1,297 @@
+<%- include('../partials/head') %>
+<%
+  const statusBadge = (status) => {
+    if (status === 'settled' || status === 'matched') return 'badge-success';
+    if (status === 'void' || status === 'missing' || status === 'mismatch' || status === 'invalid' || status === 'currency_conflict' || status === 'ambiguous' || status === 'orphan') return 'badge-warn';
+    return 'badge-brand';
+  };
+  const moneyInCurrency = (cents, cur) => {
+    try {
+      return new Intl.NumberFormat('en', { style: 'currency', currency: cur || currency || 'HKD', minimumFractionDigits: 2 }).format((cents || 0) / 100);
+    } catch {
+      return `${cur || currency || 'HKD'} ${((cents || 0) / 100).toFixed(2)}`;
+    }
+  };
+  const totalEntries = Object.entries(totals || {});
+%>
+<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:0.75rem;margin-bottom:0.75rem;">
+  <hgroup style="margin:0;">
+    <h3>Invoice Ledger</h3>
+    <p><small>Append-only hash-chained ledger for cash, FPS, and bank-transfer payments. Signing scheme: <code><%= activeScheme %></code>.</small></p>
+  </hgroup>
+  <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+    <% if (isOwner) { %>
+      <a href="/admin/ledger/export.json" role="button" class="outline slim">Export signed packet (JSON)</a>
+    <% } else { %>
+      <small>Signed audit export is owner-only.</small>
+    <% } %>
+  </div>
+</div>
+
+<div class="grid kpi-grid">
+  <article class="kpi-card">
+    <small>Chain integrity</small>
+    <div style="margin:0.35rem 0;">
+      <% if (verification.ok) { %>
+        <span class="badge badge-success">Verified</span>
+      <% } else { %>
+        <span class="badge badge-warn">Verification failed (<%= verification.errors.length %>)</span>
+      <% } %>
+    </div>
+    <small class="tabular-nums"><%= verification.count %> chained <%= verification.count === 1 ? 'entry' : 'entries' %></small>
+  </article>
+  <article class="kpi-card">
+    <small>Head chain SHA-256</small>
+    <p style="margin:0.35rem 0;word-break:break-all;"><code style="font-size:0.74rem;"><%= verification.headChainSha256 %></code></p>
+    <small>Genesis: <code>0000...0000</code></small>
+  </article>
+  <article class="kpi-card">
+    <small>Non-void totals</small>
+    <% if (!totalEntries.length) { %>
+      <p style="margin:0.35rem 0;"><small>No non-void entries yet.</small></p>
+    <% } else { %>
+      <% for (const [key, cents] of totalEntries) { const [cur, m] = key.split(':'); %>
+        <div class="tabular-nums" style="font-size:0.9rem;"><strong><%= moneyInCurrency(cents, cur) %></strong> <small>(<%= m %>)</small></div>
+      <% } %>
+    <% } %>
+  </article>
+</div>
+
+<% if (!verification.ok) { %>
+  <article class="flash error" role="alert">
+    <strong>Ledger verification detected <%= verification.errors.length %> issue<%= verification.errors.length === 1 ? '' : 's' %>:</strong>
+    <ul style="margin:0.4rem 0 0;">
+      <% for (const err of verification.errors.slice(0, 10)) { %>
+        <li>Seq #<%= err.seq %> (<%= err.invoice_no %>) <code><%= err.code %></code>: <%= err.message %></li>
+      <% } %>
+    </ul>
+  </article>
+<% } %>
+
+<div class="grid">
+  <article>
+    <h5>Append manual ledger entry</h5>
+    <p><small>Entries are strictly append-only. To void an earlier invoice, append a new entry with status <code>void</code> referencing the original invoice number. Bank transfer and FPS require a non-empty reference.</small></p>
+    <% if (issueError) { %>
+      <p class="flash error" role="alert"><%= issueError %></p>
+    <% } %>
+    <form method="post" action="/admin/ledger/issue"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="grid">
+        <label>Method
+          <select name="method" required>
+            <option value="cash" <%= issueForm.method === 'cash' ? 'selected' : '' %>>Cash</option>
+            <option value="fps" <%= issueForm.method === 'fps' ? 'selected' : '' %>>FPS</option>
+            <option value="bank_transfer" <%= issueForm.method === 'bank_transfer' ? 'selected' : '' %>>Bank transfer</option>
+          </select>
+        </label>
+        <label>Status
+          <select name="status" required>
+            <option value="issued" <%= issueForm.status === 'issued' ? 'selected' : '' %>>Issued</option>
+            <option value="settled" <%= issueForm.status === 'settled' ? 'selected' : '' %>>Settled</option>
+            <option value="void" <%= issueForm.status === 'void' ? 'selected' : '' %>>Void (append-only)</option>
+          </select>
+        </label>
+      </div>
+      <div class="grid">
+        <label>Amount
+          <input type="text" name="amount" inputmode="decimal" placeholder="280.00" value="<%= issueForm.amount || '' %>" required>
+        </label>
+        <label>Currency
+          <input type="text" name="currency" maxlength="3" placeholder="<%= currency %>" value="<%= issueForm.currency || currency %>" style="text-transform:uppercase;">
+        </label>
+      </div>
+      <div class="grid">
+        <label>Reference
+          <input type="text" name="reference" maxlength="120" placeholder="FPS-2027-0101" value="<%= issueForm.reference || '' %>">
+        </label>
+        <label>Client (optional)
+          <select name="client_id">
+            <option value="">None / walk-in</option>
+            <% for (const c of clients) { %>
+              <option value="<%= c.id %>" <%= String(issueForm.client_id || '') === String(c.id) ? 'selected' : '' %>><%= c.name %> (<%= c.email %>)</option>
+            <% } %>
+          </select>
+        </label>
+      </div>
+      <label>Description
+        <input type="text" name="description" maxlength="240" placeholder="Drop-in or void note (e.g. Void INV-2027-000001)" value="<%= issueForm.description || '' %>">
+      </label>
+      <button type="submit" class="slim">Append entry</button>
+    </form>
+  </article>
+
+  <article>
+    <h5>Reconcile bank transfers &amp; FPS</h5>
+    <p><small>Paste CSV (<code>id,reference,amount_cents,currency</code> or <code>id,reference,amount,currency</code>) or a JSON array. Parsed in exact integer cents with zero floating-point drift.</small></p>
+    <% if (reconcileError) { %>
+      <p class="flash error" role="alert"><%= reconcileError %></p>
+    <% } %>
+    <form method="post" action="/admin/ledger/reconcile"><input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <label>Format
+        <select name="format">
+          <option value="auto" <%= reconcileFormat === 'auto' ? 'selected' : '' %>>Auto-detect CSV or JSON</option>
+          <option value="csv" <%= reconcileFormat === 'csv' ? 'selected' : '' %>>CSV</option>
+          <option value="json" <%= reconcileFormat === 'json' ? 'selected' : '' %>>JSON</option>
+        </select>
+      </label>
+      <label>Bank statement rows
+        <textarea name="payload" rows="7" placeholder="id,reference,amount_cents,currency&#10;TX1,FPS-2027-0101,28000,HKD" required><%= reconcileInput %></textarea>
+      </label>
+      <button type="submit" class="slim">Run reconciliation</button>
+    </form>
+  </article>
+</div>
+
+<% if (reconcileReport) { %>
+<section id="reconcile-results">
+  <article>
+    <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.6rem;">
+      <h5 style="margin:0;">Reconciliation report</h5>
+      <span class="badge <%= reconcileReport.ready ? 'badge-success' : 'badge-warn' %>">
+        <%= reconcileReport.ready ? 'Ready' : 'Exceptions found' %>
+      </span>
+    </div>
+    <p class="tabular-nums">
+      Matched: <strong><%= reconcileReport.matched %></strong> ·
+      Exceptions: <strong><%= reconcileReport.exceptions %></strong> ·
+      Quarantined issues: <strong><%= reconcileReport.issues.length %></strong>
+      <% const recTotals = Object.entries(reconcileReport.totals_cents || {}); %>
+      <% if (recTotals.length) { %>
+        · Matched total:
+        <% recTotals.forEach(([cur, cents], idx) => { %>
+          <%= idx > 0 ? ', ' : '' %><strong><%= moneyInCurrency(cents, cur) %></strong>
+        <% }); %>
+      <% } %>
+    </p>
+    <p><small>Report SHA-256: <code style="word-break:break-all;"><%= reconcileReport.sha256 %></code></small></p>
+
+    <% if (reconcileParseErrors && reconcileParseErrors.length) { %>
+      <div class="flash error" role="alert">
+        <strong>Malformed rows quarantined:</strong>
+        <ul style="margin:0.35rem 0 0;">
+          <% for (const msg of reconcileParseErrors) { %><li><%= msg %></li><% } %>
+        </ul>
+      </div>
+    <% } %>
+
+    <% if (reconcileReport.issues.length) { %>
+      <h6>Quarantined bank records</h6>
+      <figure>
+      <table>
+        <thead><tr><th>Record</th><th>ID</th><th>Reference</th><th>Reason</th></tr></thead>
+        <tbody>
+        <% for (const issue of reconcileReport.issues) { %>
+          <tr>
+            <td class="tabular-nums">#<%= issue.record %></td>
+            <td><code><%= issue.id || '(blank)' %></code></td>
+            <td><code><%= issue.reference || '(blank)' %></code></td>
+            <td><%= issue.reason %></td>
+          </tr>
+        <% } %>
+        </tbody>
+      </table>
+      </figure>
+    <% } %>
+
+    <h6>Settlements</h6>
+    <figure>
+    <table>
+      <thead>
+        <tr>
+          <th>Reference</th>
+          <th>Status</th>
+          <th>Currency</th>
+          <th>Expected</th>
+          <th>Received</th>
+          <th>Diff</th>
+          <th>Invoices</th>
+          <th>Bank IDs</th>
+          <th>Reason</th>
+        </tr>
+      </thead>
+      <tbody>
+      <% for (const s of reconcileReport.settlements) { %>
+        <tr>
+          <td><code><%= s.reference %></code></td>
+          <td><span class="badge <%= statusBadge(s.status) %>"><%= s.status %></span></td>
+          <td><%= s.currency || '-' %></td>
+          <td class="tabular-nums"><%= s.currency ? moneyInCurrency(s.expectedCents, s.currency) : s.expectedCents %></td>
+          <td class="tabular-nums"><%= s.currency ? moneyInCurrency(s.receivedCents, s.currency) : s.receivedCents %></td>
+          <td class="tabular-nums"><%= s.currency ? moneyInCurrency(s.differenceCents, s.currency) : s.differenceCents %></td>
+          <td><%= s.invoiceNos.join(', ') || '-' %></td>
+          <td><%= s.bankIds.join(', ') || '-' %></td>
+          <td><small><%= s.reason || '' %></small></td>
+        </tr>
+      <% } %>
+      <% if (!reconcileReport.settlements.length) { %>
+        <tr><td colspan="9">No bank transfer or FPS settlements to compare.</td></tr>
+      <% } %>
+      </tbody>
+    </table>
+    </figure>
+  </article>
+</section>
+<% } %>
+
+<section>
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;margin-bottom:0.65rem;">
+    <h4 style="margin:0;">Ledger entries (<%= entries.length %><% if (filterMethod || filterStatus) { %> of <%= totalCount %><% } %>)</h4>
+    <form method="get" action="/admin/ledger" class="inline-form" style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
+      <select name="method" class="slim-select" aria-label="Filter by method">
+        <option value="">All methods</option>
+        <option value="cash" <%= filterMethod === 'cash' ? 'selected' : '' %>>Cash</option>
+        <option value="fps" <%= filterMethod === 'fps' ? 'selected' : '' %>>FPS</option>
+        <option value="bank_transfer" <%= filterMethod === 'bank_transfer' ? 'selected' : '' %>>Bank transfer</option>
+      </select>
+      <select name="status" class="slim-select" aria-label="Filter by status">
+        <option value="">All statuses</option>
+        <option value="issued" <%= filterStatus === 'issued' ? 'selected' : '' %>>Issued</option>
+        <option value="settled" <%= filterStatus === 'settled' ? 'selected' : '' %>>Settled</option>
+        <option value="void" <%= filterStatus === 'void' ? 'selected' : '' %>>Void</option>
+      </select>
+      <button type="submit" class="slim outline">Filter</button>
+      <% if (filterMethod || filterStatus) { %>
+        <a href="/admin/ledger" role="button" class="slim outline secondary">Reset</a>
+      <% } %>
+    </form>
+  </div>
+
+  <figure>
+  <table>
+    <thead>
+      <tr>
+        <th>Seq</th>
+        <th>Invoice</th>
+        <th>Issued</th>
+        <th>Method</th>
+        <th>Amount</th>
+        <th>Reference</th>
+        <th>Client</th>
+        <th>Status</th>
+        <th>Attestation</th>
+        <th>Chain hash</th>
+      </tr>
+    </thead>
+    <tbody>
+    <% for (const row of entries) { %>
+      <tr>
+        <td class="tabular-nums">#<%= row.seq %></td>
+        <td><code><%= row.invoice_no %></code><% if (row.description) { %><div><small><%= row.description %></small></div><% } %></td>
+        <td class="tabular-nums"><%= fmtDt(row.issued_at) %><% if (row.issued_by) { %><div><small><%= row.issued_by %></small></div><% } %></td>
+        <td><%= row.method %></td>
+        <td class="tabular-nums"><strong><%= moneyInCurrency(row.amount_cents, row.currency) %></strong></td>
+        <td><code><%= row.reference || '-' %></code></td>
+        <td><%= row.client_name || '-' %></td>
+        <td><span class="badge <%= statusBadge(row.status) %>"><%= row.status %></span></td>
+        <td><code style="font-size:0.74rem;"><%= row.attestation_scheme %></code></td>
+        <td><code style="font-size:0.74rem;" title="<%= row.chain_sha256 %>"><%= row.chain_sha256.slice(0, 12) %>...</code></td>
+      </tr>
+    <% } %>
+    <% if (!entries.length) { %>
+      <tr><td colspan="10">No invoice ledger entries match this view.</td></tr>
+    <% } %>
+    </tbody>
+  </table>
+  </figure>
+</section>
+<%- include('../partials/foot') %>

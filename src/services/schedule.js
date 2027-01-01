@@ -3,7 +3,16 @@
 // Respects per-location IANA timezones with studio-timezone fallback.
 
 import { getSetting } from '../db/index.js';
-import { zonedToUtc, localDateStr, addDays, weekdayOf, isValidTimeZone } from '../lib/time.js';
+import { zonedToUtc, localDateStr, addDays, weekdayOf, isValidTimeZone, formatInTz } from '../lib/time.js';
+
+/** Format an instant in an effective timezone, appending the zone name when it differs from studioTz. */
+export function formatWhenInTz(iso, effectiveTz, studioTz, fmtDt) {
+  const effTz = resolveRuleTimezone(effectiveTz, studioTz);
+  const formatted = (fmtDt && effTz === studioTz)
+    ? fmtDt(iso)
+    : formatInTz(effTz, iso);
+  return effTz !== studioTz ? `${formatted} (${effTz})` : formatted;
+}
 
 /** Resolve the effective IANA timezone for a rule/location with studio fallback. */
 export function resolveRuleTimezone(locationTimezone, studioTimezone) {

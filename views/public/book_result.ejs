@@ -1,12 +1,13 @@
 <%- include('../partials/head', { adminNav: false }) %>
 <article>
+  <% const instTz = inst.effective_timezone || tz; %>
   <% if (result.waitlisted) { %>
     <h2>You're on the waitlist</h2>
-    <p><strong><%= inst.class_name %></strong> on <%= fmtDt(inst.starts_at) %> is currently full.
+    <p><strong><%= inst.class_name %></strong> on <%= fmtDtTz(inst.starts_at, instTz) %><% if (instTz !== tz) { %> <span class="badge badge-muted"><%= instTz %></span><% } %> is currently full.
        You're #<%= waitlistPosition %> in line - if a spot opens we'll book you in automatically<%= smtpConfigured ? ' and email you' : '' %>.</p>
   <% } else { %>
     <h2>You're booked!</h2>
-    <p><strong><%= inst.class_name %></strong> · <%= fmtDt(inst.starts_at) %></p>
+    <p><strong><%= inst.class_name %></strong> · <%= fmtDtTz(inst.starts_at, instTz) %><% if (instTz !== tz) { %> <span class="badge badge-muted"><%= instTz %></span><% } %></p>
     <% if (result.booking.spot_label) { %>
       <p>Spot: <mark class="spot-badge"><%= result.booking.spot_label %></mark></p>
     <% } %>
