@@ -1,6 +1,7 @@
 // Front-desk retail POS product inventory, checkout, gift-card redemption, and refunds.
 import { audit, getSetting } from '../db/index.js';
 import { validateGiftCard, redeemGiftCard } from './giftcards.js';
+import { recordOfflinePaymentLedger } from './commerce.js';
 
 export class PosError extends Error {
   constructor(code, message) {
@@ -9,7 +10,7 @@ export class PosError extends Error {
   }
 }
 
-const VALID_METHODS = new Set(['cash', 'fps', 'card', 'gift_card', 'other']);
+const VALID_METHODS = new Set(['cash', 'bank_transfer', 'fps', 'card', 'gift_card', 'other']);
 
 function parseNonNegInt(value, code, label) {
   const num = Number(value);
@@ -183,9 +184,10 @@ export function recordRetailSale(db, {
   clientId = null,
   method = 'cash',
   giftCardCode = '',
+  reference = '',
   staffEmail = '',
   notes = '',
-} = {}, { nowIso, tz } = {}) {
+} = {}, { nowIso, tz, env = process.env } = {}) {
   const cleanMethod = String(method || 'cash').trim().toLowerCase();
   if (!VALID_METHODS.has(cleanMethod)) {
     throw new PosError('invalid_method', `Unsupported payment method: ${method}`);
@@ -285,11 +287,26 @@ export function recordRetailSale(db, {
       });
     }
 
+    const remainingDueCents = Math.max(0, totalCents - giftCardAppliedCents);
+    recordOfflinePaymentLedger(db, {
+      paymentId: null,
+      clientId: resolvedClientId,
+      method: cleanMethod,
+      amountCents: remainingDueCents,
+      currency,
+      reference,
+      fallbackRef: `POS-${saleId}`,
+      description: `Retail POS sale #${saleId}`,
+      staffEmail: cleanStaff,
+      issuedAt: nowIso,
+      env,
+    });
+
     audit(db, cleanStaff, 'pos_sale', `retail_sale:${saleId} total:${totalCents} method:${cleanMethod}`);
     const sale = getSaleWithItems(db, saleId);
     return {
       ...sale,
-      remainingDueCents: Math.max(0, totalCents - giftCardAppliedCents),
+      remainingDueCents,
     };
   })();
 }
@@ -447,7 +464,7 @@ export function retailRevenueSummary(db, { sinceIso } = {}) {
      GROUP BY method`
   ).all(...params);
 
-  const byMethod = { cash: 0, fps: 0, card: 0, gift_card: 0, other: 0 };
+  const byMethod = { cash: 0, bank_transfer: 0, fps: 0, card: 0, gift_card: 0, other: 0 };
   for (const row of methodRows) {
     byMethod[row.method] = row.total_cents;
   }

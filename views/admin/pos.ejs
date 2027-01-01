@@ -96,6 +96,7 @@
             <select name="method">
               <option value="cash">Cash</option>
               <option value="fps">FPS</option>
+              <option value="bank_transfer">Bank transfer</option>
               <option value="card">Card</option>
               <option value="gift_card">Gift card</option>
               <option value="other">Other</option>
@@ -105,6 +106,10 @@
             <input type="text" name="gift_card_code" placeholder="GC-XXXX-XXXX-XXXX">
           </label>
         </div>
+
+        <label>Transfer / FPS reference (optional)
+          <input type="text" name="reference" maxlength="120" placeholder="FPS-2027-0101">
+        </label>
 
         <label>Notes (optional)
           <input type="text" name="notes" maxlength="200" placeholder="Optional receipt note">

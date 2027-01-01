@@ -1,10 +1,11 @@
 <%- include('../partials/head', { adminNav: false }) %>
 <% const left = inst.capacity - inst.booked_count; %>
+<% const instTz = inst.effective_timezone || tz; %>
 <% const fillPct = Math.min(100, Math.round((inst.booked_count / Math.max(1, inst.capacity)) * 100)); %>
 <article class="class-detail-card" style="border-top: 6px solid <%= inst.color %>">
   <hgroup>
     <h2><%= inst.class_name %></h2>
-    <p class="tabular-nums"><%= fmtDt(inst.starts_at) %> · <%= inst.duration_min %> min<% if (inst.instructor_name) { %> · <%= inst.instructor_name %><% } %></p>
+    <p class="tabular-nums"><%= fmtDtTz(inst.starts_at, instTz) %> · <%= inst.duration_min %> min<% if (inst.instructor_name) { %> · <%= inst.instructor_name %><% } %></p>
   </hgroup>
 
   <div class="class-meta-strip">
@@ -14,6 +15,9 @@
     <% } %>
     <% if (inst.location_name) { %>
       <span class="badge badge-muted"><%= inst.location_name %></span>
+    <% } %>
+    <% if (instTz !== tz) { %>
+      <span class="badge badge-muted"><%= instTz %></span>
     <% } %>
     <% if (full) { %>
       <span class="badge badge-warn">Full - waitlist open</span>

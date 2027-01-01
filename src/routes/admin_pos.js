@@ -65,7 +65,7 @@ function parseCartItems(body) {
   return items;
 }
 
-export default function adminPosRoutes(services) {
+export default function adminPosRoutes(services, { env = process.env } = {}) {
   const { db } = services;
   const r = Router();
   r.use(requireAdmin);
@@ -191,11 +191,13 @@ export default function adminPosRoutes(services) {
         clientId,
         method: b.method || 'cash',
         giftCardCode: b.gift_card_code || '',
+        reference: b.reference || '',
         staffEmail: who(req),
         notes: b.notes || '',
       }, {
         nowIso: resolveNow(services.now).toISOString(),
         tz: res.locals.tz,
+        env,
       });
       req.session.flash = `Sale #${sale.id} completed (${res.locals.fmtMoney(sale.total_cents)}).`;
       return res.redirect(`/admin/pos/sales/${sale.id}`);

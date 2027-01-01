@@ -445,7 +445,64 @@ export function verifyInvoiceLedger(db, options = {}) {
   return verifyRowsChain(rows, { ...options, hmacKey: effectiveHmac });
 }
 
-function summarizeLedgerTotals(rows) {
+function resolveLedgerEnvOptions(env = process.env, { forVerify = false } = {}) {
+  const rawPem = String(env?.LEDGER_ED25519_PRIVATE_KEY_PEM || '').trim();
+  if (!rawPem) return { useAppSecret: true };
+  const pem = rawPem.replace(/\\n/g, '\n');
+  return forVerify
+    ? { publicKey: crypto.createPublicKey(loadEd25519Key(pem, 'private')) }
+    : { signingKey: pem };
+}
+
+export const resolveLedgerSigningOptions = (env) => resolveLedgerEnvOptions(env);
+export const resolveLedgerVerifyOptions = (env) => resolveLedgerEnvOptions(env, { forVerify: true });
+
+/**
+ * Append an invoice ledger entry when a paid offline payment has positive amount.
+ * Returns the stored ledger row, or null for non-offline methods or zero-amount comps.
+ */
+export function recordOfflinePaymentLedger(db, {
+  paymentId = null,
+  clientId = null,
+  method,
+  amountCents,
+  currency,
+  reference = '',
+  fallbackRef = '',
+  description = '',
+  staffEmail = '',
+  status = 'settled',
+  issuedAt,
+  env = process.env,
+} = {}) {
+  const cleanMethod = String(method || '').trim().toLowerCase();
+  const cents = Number(amountCents);
+  if (!OFFLINE_INVOICE_METHODS.has(cleanMethod) || !Number.isInteger(cents) || cents <= 0) {
+    return null;
+  }
+  const cleanRef = String(reference ?? '').trim() || String(fallbackRef ?? '').trim();
+  const cleanIssuedAt = issuedAt
+    ? new Date(issuedAt).toISOString().replace(/\.\d{3}Z$/, 'Z')
+    : utcNow();
+  return recordInvoiceLedgerEntry(
+    db,
+    {
+      paymentId: paymentId ?? null,
+      clientId: clientId ?? null,
+      method: cleanMethod,
+      amountCents: cents,
+      currency,
+      reference: cleanRef,
+      description,
+      status,
+      issuedBy: staffEmail,
+      issuedAt: cleanIssuedAt,
+    },
+    resolveLedgerSigningOptions(env)
+  );
+}
+
+export function summarizeLedgerTotals(rows) {
   const totals = {};
   for (const row of rows) {
     if (row.status === 'void') continue;

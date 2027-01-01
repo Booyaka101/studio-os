@@ -29,6 +29,7 @@ import adminWorkshopsRoutes from './routes/admin_workshops.js';
 import adminAppointmentsRoutes from './routes/admin_appointments.js';
 import adminGiftCardRoutes from './routes/admin_giftcards.js';
 import adminPosRoutes from './routes/admin_pos.js';
+import adminLedgerRoutes from './routes/admin_ledger.js';
 import adminCampaignsRoutes from './routes/admin_campaigns.js';
 import adminSubsRoutes from './routes/admin_subs.js';
 import instructorRoutes from './routes/instructor.js';
@@ -138,6 +139,7 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
     res.locals.tz = s.timezone || 'Asia/Hong_Kong';
     res.locals.currency = s.currency || 'HKD';
     res.locals.fmtDt = (iso, opts) => formatInTz(res.locals.tz, iso, opts);
+    res.locals.fmtDtTz = (iso, tz, opts) => formatInTz(tz || res.locals.tz, iso, opts);
     res.locals.fmtMoney = (cents) => new Intl.NumberFormat('en', {
       style: 'currency', currency: res.locals.currency, minimumFractionDigits: 0,
     }).format((cents || 0) / 100);
@@ -266,10 +268,12 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
   app.use('/admin/workshops', adminWorkshopsRoutes(services));
   app.use('/admin/appointments', adminAppointmentsRoutes(services));
   app.use('/admin/gift-cards', adminGiftCardRoutes(services));
-  app.use('/admin/pos', adminPosRoutes(services));
+  const ledgerOpts = { env: { LEDGER_ED25519_PRIVATE_KEY_PEM: env.LEDGER_ED25519_PRIVATE_KEY_PEM } };
+  app.use('/admin/pos', adminPosRoutes(services, ledgerOpts));
+  app.use('/admin/ledger', adminLedgerRoutes(services, ledgerOpts));
   app.use('/admin/campaigns', adminCampaignsRoutes(services));
   app.use('/admin/subs', adminSubsRoutes(services));
-  app.use('/admin', adminRoutes(services));
+  app.use('/admin', adminRoutes(services, ledgerOpts));
   app.use('/instructor', instructorRoutes(services));
   app.use('/me', meRoutes(services));
   app.use('/embed', embedRoutes(services));

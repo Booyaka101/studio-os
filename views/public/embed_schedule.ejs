@@ -39,16 +39,18 @@
   <%
     let lastDay = '';
     for (const inst of instances) {
-      const day = fmtDt(inst.starts_at, { weekday: 'long', day: 'numeric', month: 'long', hour: undefined, minute: undefined });
+      const instTz = inst.effective_timezone || tz;
+      const day = fmtDtTz(inst.starts_at, instTz, { weekday: 'long', day: 'numeric', month: 'long', hour: undefined, minute: undefined });
   %>
     <% if (day !== lastDay) { lastDay = day; %><h4 class="day-header"><%= day %></h4><% } %>
     <article class="class-row" style="border-left: 6px solid <%= inst.color %>">
       <div class="grid">
         <div>
-          <strong><%= fmtDt(inst.starts_at, { weekday: undefined, day: undefined, month: undefined }) %></strong>
+          <strong><%= fmtDtTz(inst.starts_at, instTz, { weekday: undefined, day: undefined, month: undefined }) %></strong>
           · <a href="/class/<%= inst.id %>" target="_top"><%= inst.class_name %></a>
           <% if (inst.instructor_name) { %><small>with <%= inst.instructor_name %></small><% } %>
           <% if (inst.location_name) { %><span class="badge badge-muted"><%= inst.location_name %></span><% } %>
+          <% if (instTz !== tz) { %><span class="badge badge-muted"><%= instTz %></span><% } %>
         </div>
         <div class="right">
           <% const left = inst.capacity - inst.booked_count; %>

@@ -87,7 +87,8 @@
 <%
   let lastDay = '';
   for (const inst of instances) {
-    const day = fmtDt(inst.starts_at, { weekday: 'long', day: 'numeric', month: 'long', hour: undefined, minute: undefined });
+    const instTz = inst.effective_timezone || tz;
+    const day = fmtDtTz(inst.starts_at, instTz, { weekday: 'long', day: 'numeric', month: 'long', hour: undefined, minute: undefined });
     const left = inst.capacity - inst.booked_count;
     const fillPct = Math.min(100, Math.round((inst.booked_count / Math.max(1, inst.capacity)) * 100));
     const capState = left <= 0 ? 'is-full' : (left <= 2 ? 'is-low' : '');
@@ -96,7 +97,7 @@
   <article class="class-row" style="border-left: 6px solid <%= inst.color %>">
     <div class="class-card-layout">
       <div class="class-time-col">
-        <span class="class-time-main"><%= fmtDt(inst.starts_at, { weekday: undefined, day: undefined, month: undefined }) %></span>
+        <span class="class-time-main"><%= fmtDtTz(inst.starts_at, instTz, { weekday: undefined, day: undefined, month: undefined }) %></span>
         <span class="class-duration-pill"><%= inst.duration_min %> min</span>
       </div>
       <div class="class-main-col">
@@ -112,6 +113,7 @@
             </span>
           <% } %>
           <% if (inst.location_name) { %><span class="badge badge-muted"><%= inst.location_name %></span><% } %>
+          <% if (instTz !== tz) { %><span class="badge badge-muted"><%= instTz %></span><% } %>
         </div>
       </div>
       <div class="class-action-col">

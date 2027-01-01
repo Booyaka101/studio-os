@@ -283,6 +283,20 @@ Fulfillment is idempotent (keyed on the Checkout session id). Stripe's webhook r
 </details>
 
 <details>
+<summary><strong>Invoice ledger &amp; bank-transfer reconciliation (<code>/admin/ledger</code>)</strong></summary>
+
+Every paid offline payment (`cash`, `fps`, `bank_transfer`) with a positive net amount recorded through manual passes, memberships, manual payments, pending-payment settlement, or front-desk retail POS (`remainingDueCents` after gift cards) atomically appends an entry to `invoice_ledger` inside the same SQLite transaction. Zero-dollar comps, 100% gift-card sales, and Stripe/card/other tenders skip the ledger. Blank `bank_transfer` or `fps` references fall back deterministically to `PAY-<paymentId>` or `POS-<saleId>`.
+
+Open **Commerce -> Ledger** (`/admin/ledger`) to:
+
+- Inspect ledger rows newest-first, filter by method or status, and view live hash-chain verification status (`hmac-sha256-v1` using `app_secret` by default, or `ed25519-dsse-v1` when `LEDGER_ED25519_PRIVATE_KEY_PEM` is set in the environment).
+- Append manual `issued`, `settled`, or `void` entries via `POST /admin/ledger/issue`. The ledger is strictly append-only and never updates earlier hash-chained rows.
+- Export a portable, verifiable JSON audit packet at `GET /admin/ledger/export.json` (owner only; `staff` receives `403`). Pass `?scheme=hash-chain-only` to export unsigned hash-chain data explicitly.
+- Reconcile pasted CSV (`id,reference,amount_cents,currency` or `id,reference,amount,currency`) or JSON bank statements in exact integer cents with zero floating-point drift, quarantine malformed rows fail-closed, and view matched totals, exception categories, and a deterministic report SHA-256.
+
+</details>
+
+<details>
 <summary><strong>Email (SMTP + .ics) &amp; Twilio SMS reminders (optional)</strong></summary>
 
 ### Email (SMTP)
@@ -347,7 +361,7 @@ npm run dev     # --watch mode
 
 ### Current limitations
 
-- **Studio-wide timezone on global settings:** `locations.timezone` is stored and shown as location metadata, while schedule, booking, and 1:1 appointment displays (as well as global horizon materialization) use the studio-wide `timezone` setting (`settings.timezone`). *(Note: v0.10.0 added per-location IANA timezone scheduling in `src/services/schedule.js` and `src/lib/time.js`; see [CHANGELOG.md](CHANGELOG.md).)*
+- **1:1 appointment timezone:** Class schedules, class detail pages, embeds, `/confirm` previews, and class booking/waitlist emails render in each location's effective IANA timezone (falling back to `settings.timezone` when blank or invalid). 1:1 appointment displays still use the studio-wide `settings.timezone`.
 - See **Security & optional staff 2FA** above for what is and isn't covered (opt-in staff 2FA; single-instance in-memory rate limiter; HTTPS via your reverse proxy).
 - Membership renewal bookkeeping is driven by Stripe webhooks; cash memberships need manual renewal (mark paid each cycle).
 - Monthly-credit memberships reset on a simple cycle from `cycle_started_on`; no proration.

@@ -13,7 +13,7 @@ import { listLocations, getLocation } from '../services/locations.js';
 import { importClients, importPasses } from '../services/importer.js';
 import { emails } from '../services/mailer.js';
 import { notifyPromoted, notifyCancelled } from '../services/notify.js';
-import { redeemPromo } from '../services/commerce.js';
+import { redeemPromo, recordOfflinePaymentLedger } from '../services/commerce.js';
 import { localDateStr, localTimeStr, zonedToUtc, addDays, weekdayOf, resolveNow } from '../lib/time.js';
 import { isEmail } from '../lib/email.js';
 import { sanitizeHttpUrl, sanitizeBrandColor } from '../lib/branding.js';
@@ -33,7 +33,7 @@ import {
   getClientIntake, upsertClientIntake, getIntakeAlertsForClients, syncPortalAssignments,
 } from '../services/operations.js';
 
-const VALID_PAYMENT_METHODS = new Set(['cash', 'fps', 'stripe', 'other']);
+const VALID_PAYMENT_METHODS = new Set(['cash', 'fps', 'bank_transfer', 'stripe', 'other']);
 const VALID_PAYMENT_WHAT = new Set(['drop_in', 'pack', 'membership']);
 
 function parseCents(raw) {
@@ -54,7 +54,7 @@ function parseIntOpt(raw, fallback, { min = 1, max = Infinity } = {}) {
   return { ok: true, value: num };
 }
 
-export default function adminRoutes(services) {
+export default function adminRoutes(services, { env = process.env } = {}) {
   const { db, mailer, stripe } = services;
   const r = Router();
   r.use(requireAdmin);
@@ -62,6 +62,31 @@ export default function adminRoutes(services) {
   const who = (req) => (req.session.userId
     ? (db.prepare('SELECT email FROM users WHERE id = ?').get(req.session.userId) || {}).email || 'staff'
     : 'staff');
+
+  const insertPaidPaymentAndLedger = (clientId, {
+    amountCents, method, paymentReference, ledgerReference, what, description, staffEmail, issuedAt,
+  }) => {
+    const currency = getSetting(db, 'currency', 'HKD');
+    const payInfo = db.prepare(
+      `INSERT INTO payments (client_id, amount_cents, currency, method, reference, what, status)
+       VALUES (?, ?, ?, ?, ?, ?, 'paid')`
+    ).run(clientId, amountCents, currency, method, paymentReference, what);
+    const paymentId = Number(payInfo.lastInsertRowid);
+    recordOfflinePaymentLedger(db, {
+      paymentId,
+      clientId,
+      method,
+      amountCents,
+      currency,
+      reference: ledgerReference,
+      fallbackRef: `PAY-${paymentId}`,
+      description,
+      staffEmail,
+      issuedAt,
+      env,
+    });
+    return paymentId;
+  };
 
   const parseLocationId = (raw) => {
     if (raw === undefined || raw === null || String(raw).trim() === '') {
@@ -954,18 +979,29 @@ export default function adminRoutes(services) {
     }
     const credits = creditsOpt.value;
     const packName = String(b.name || '').trim() || `${credits}-class pack`;
-    db.prepare(
-      `INSERT INTO passes (client_id, name, credits_total, credits_remaining, expires_on, price_paid_cents, source)
-       VALUES (?, ?, ?, ?, ?, ?, 'manual')`
-    ).run(client.id, packName, credits, credits, b.expires_on || null, priceCents);
-    if (b.record_payment === '1' && priceCents > 0) {
+    const refInput = String(b.reference || '').trim();
+    const staffEmail = who(req);
+    const issuedAt = resolveNow(services.now).toISOString();
+    db.transaction(() => {
       db.prepare(
-        `INSERT INTO payments (client_id, amount_cents, currency, method, reference, what, status)
-         VALUES (?, ?, ?, ?, ?, 'pack', 'paid')`
-      ).run(client.id, priceCents, getSetting(db, 'currency', 'HKD'), method, packName);
-    }
-    rewardReferralIfEligible(db, client.id);
-    audit(db, who(req), 'pass_add', `client:${client.id}`);
+        `INSERT INTO passes (client_id, name, credits_total, credits_remaining, expires_on, price_paid_cents, source)
+         VALUES (?, ?, ?, ?, ?, ?, 'manual')`
+      ).run(client.id, packName, credits, credits, b.expires_on || null, priceCents);
+      if (b.record_payment === '1' && priceCents > 0) {
+        insertPaidPaymentAndLedger(client.id, {
+          amountCents: priceCents,
+          method,
+          paymentReference: refInput || packName,
+          ledgerReference: refInput,
+          what: 'pack',
+          description: packName,
+          staffEmail,
+          issuedAt,
+        });
+      }
+      rewardReferralIfEligible(db, client.id);
+    })();
+    audit(db, staffEmail, 'pass_add', `client:${client.id}`);
     res.redirect(`/admin/clients/${client.id}`);
   });
 
@@ -1019,21 +1055,32 @@ export default function adminRoutes(services) {
     }
     const tz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
     const today = localDateStr(tz);
-    db.prepare(
-      `INSERT INTO memberships (client_id, plan_id, plan_name, status, started_on, unlimited, credits_per_month, cycle_started_on)
-       VALUES (?, ?, ?, 'active', ?, ?, ?, ?)`
-    ).run(client.id, plan ? plan.id : null,
-      plan ? plan.name : (String(b.plan_name || '').trim() || 'Membership'), today,
-      plan ? plan.unlimited : (b.unlimited === '1' ? 1 : 0),
-      plan ? plan.credits_per_month : creditsPerMonthOpt.value, today);
-    if (plan && b.record_payment === '1') {
+    const refInput = String(b.reference || '').trim();
+    const staffEmail = who(req);
+    const issuedAt = resolveNow(services.now).toISOString();
+    db.transaction(() => {
       db.prepare(
-        `INSERT INTO payments (client_id, amount_cents, currency, method, reference, what, status)
-         VALUES (?, ?, ?, ?, ?, 'membership', 'paid')`
-      ).run(client.id, plan.price_cents, getSetting(db, 'currency', 'HKD'), method, plan.name);
-    }
-    rewardReferralIfEligible(db, client.id);
-    audit(db, who(req), 'membership_add', `client:${client.id}`);
+        `INSERT INTO memberships (client_id, plan_id, plan_name, status, started_on, unlimited, credits_per_month, cycle_started_on)
+         VALUES (?, ?, ?, 'active', ?, ?, ?, ?)`
+      ).run(client.id, plan ? plan.id : null,
+        plan ? plan.name : (String(b.plan_name || '').trim() || 'Membership'), today,
+        plan ? plan.unlimited : (b.unlimited === '1' ? 1 : 0),
+        plan ? plan.credits_per_month : creditsPerMonthOpt.value, today);
+      if (plan && b.record_payment === '1') {
+        insertPaidPaymentAndLedger(client.id, {
+          amountCents: plan.price_cents,
+          method,
+          paymentReference: refInput || plan.name,
+          ledgerReference: refInput,
+          what: 'membership',
+          description: plan.name,
+          staffEmail,
+          issuedAt,
+        });
+      }
+      rewardReferralIfEligible(db, client.id);
+    })();
+    audit(db, staffEmail, 'membership_add', `client:${client.id}`);
     res.redirect(back);
   });
 
@@ -1057,12 +1104,22 @@ export default function adminRoutes(services) {
       req.session.flash = 'Invalid payment category.';
       return res.redirect(`/admin/clients/${client.id}`);
     }
-    db.prepare(
-      `INSERT INTO payments (client_id, amount_cents, currency, method, reference, what, status)
-       VALUES (?, ?, ?, ?, ?, ?, 'paid')`
-    ).run(client.id, amountCents, getSetting(db, 'currency', 'HKD'),
-      method, b.reference || '', what);
-    audit(db, who(req), 'payment_record', `client:${client.id}`);
+    const refInput = String(b.reference || '').trim();
+    const staffEmail = who(req);
+    const issuedAt = resolveNow(services.now).toISOString();
+    db.transaction(() => {
+      insertPaidPaymentAndLedger(client.id, {
+        amountCents,
+        method,
+        paymentReference: refInput,
+        ledgerReference: refInput,
+        what,
+        description: `Manual ${what.replace(/_/g, ' ')} payment`,
+        staffEmail,
+        issuedAt,
+      });
+    })();
+    audit(db, staffEmail, 'payment_record', `client:${client.id}`);
     res.redirect(`/admin/clients/${client.id}`);
   });
 
@@ -1074,15 +1131,35 @@ export default function adminRoutes(services) {
       req.session.flash = 'Invalid payment method.';
       return res.redirect(safeAdminReferer(req));
     }
+    const refInput = String(req.body.reference || '').trim();
+    const staffEmail = who(req);
+    const issuedAt = resolveNow(services.now).toISOString();
     db.transaction(() => {
       const payment = db.prepare("SELECT * FROM payments WHERE id = ? AND status = 'pending'").get(req.params.id);
       if (!payment) return;
-      db.prepare("UPDATE payments SET status = 'paid', method = ? WHERE id = ? AND status = 'pending'")
-        .run(method, req.params.id);
+      const upd = db.prepare(
+        `UPDATE payments
+         SET status = 'paid', method = ?, reference = CASE WHEN ? != '' THEN ? ELSE reference END
+         WHERE id = ? AND status = 'pending'`
+      ).run(method, refInput, refInput, req.params.id);
+      if (upd.changes !== 1) return;
+      recordOfflinePaymentLedger(db, {
+        paymentId: payment.id,
+        clientId: payment.client_id,
+        method,
+        amountCents: payment.amount_cents,
+        currency: payment.currency,
+        reference: refInput || payment.reference,
+        fallbackRef: `PAY-${payment.id}`,
+        description: `Settled ${payment.what.replace(/_/g, ' ')} payment`,
+        staffEmail,
+        issuedAt,
+        env,
+      });
       if (payment.promo_code_id) redeemPromo(db, payment.promo_code_id);
       if (payment.client_id) rewardReferralIfEligible(db, payment.client_id);
     })();
-    audit(db, who(req), 'payment_mark_paid', `payment:${req.params.id}`);
+    audit(db, staffEmail, 'payment_mark_paid', `payment:${req.params.id}`);
     res.redirect(safeAdminReferer(req));
   });
 

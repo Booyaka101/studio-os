@@ -10,6 +10,7 @@ import { resolveNow } from '../lib/time.js';
 import { emails } from './mailer.js';
 import { getWorkshop } from './workshops.js';
 import { getAppointmentType } from './appointments.js';
+import { formatWhenInTz } from './schedule.js';
 
 const DOMAIN = 'confirm_v1';
 const CONFIRM_TTL_MS = 30 * 60 * 1000;
@@ -104,14 +105,17 @@ export function resolveConfirmSummary(db, payload, fmtDt) {
     : '';
   if (payload.kind === 'class') {
     const inst = db.prepare(
-      `SELECT ci.id, ci.starts_at, ci.status, ct.name AS class_name, i.name AS instructor_name
+      `SELECT ci.id, ci.starts_at, ci.status, ct.name AS class_name, i.name AS instructor_name,
+              l.timezone AS location_timezone
        FROM class_instances ci
        JOIN class_types ct ON ct.id = ci.class_type_id
        LEFT JOIN instructors i ON i.id = ci.instructor_id
+       LEFT JOIN locations l ON l.id = ci.location_id
        WHERE ci.id = ?`
     ).get(payload.instanceId);
     if (!inst || inst.status !== 'scheduled') return null;
-    const when = fmtDt(inst.starts_at);
+    const studioTz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
+    const when = formatWhenInTz(inst.starts_at, inst.location_timezone, studioTz, fmtDt);
     return {
       heading: inst.class_name,
       detail: inst.instructor_name ? `with ${inst.instructor_name}` : '',

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { marked } from 'marked';
 import { getSetting, audit } from '../db/index.js';
-import { upcomingInstances } from '../services/schedule.js';
+import { upcomingInstances, resolveRuleTimezone, resolveScheduleTimezone, formatWhenInTz } from '../services/schedule.js';
 import { book, cancelBooking, resolvePayment, BookingError } from '../services/booking.js';
 import { getInstanceSpotMap } from '../services/spots.js';
 import { listLocations } from '../services/locations.js';
@@ -22,10 +22,11 @@ import { buildBookingIcs } from '../lib/ics.js';
 import { withBrandedHtml, renderSafeMarkdown } from '../lib/branding.js';
 
 function loadInstanceFull(db, id) {
-  return db.prepare(
+  const row = db.prepare(
     `SELECT ci.*, ct.name AS class_name, ct.description AS class_description, ct.color,
             ct.credits_required, ct.drop_in_price_cents, i.name AS instructor_name,
             l.name AS location_name, l.address AS location_address,
+            l.timezone AS location_timezone,
             (SELECT COUNT(*) FROM bookings b WHERE b.class_instance_id = ci.id
                AND b.status IN ('booked','attended','no_show')) AS booked_count
      FROM class_instances ci
@@ -34,6 +35,12 @@ function loadInstanceFull(db, id) {
      LEFT JOIN locations l ON l.id = ci.location_id
      WHERE ci.id = ?`
   ).get(id);
+  if (!row) return null;
+  const studioTz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
+  return {
+    ...row,
+    effective_timezone: resolveRuleTimezone(row.location_timezone, studioTz),
+  };
 }
 
 export async function completeClassBooking(services, req, res, next, { payload, waiverAgree, renderConfirmErr }) {
@@ -114,7 +121,7 @@ export async function completeClassBooking(services, req, res, next, { payload, 
     const baseUrl = services.baseUrl(req);
     const token = makeMagicToken(db, result.client.id, { now: nowMs });
     const magicUrl = `${baseUrl}/me?token=${token}`;
-    const when = res.locals.fmtDt(inst.starts_at);
+    const when = formatWhenInTz(inst.starts_at, inst.effective_timezone, res.locals.tz, res.locals.fmtDt);
     const studio = getSetting(db, 'studio_name', 'the studio');
     const paidWithLabel = goOnline ? 'drop in online' : result.booking.paid_with.replace(/_/g, ' ');
     const baseTpl = result.waitlisted
@@ -189,16 +196,18 @@ export default function publicRoutes(services) {
     const rawDay = typeof req.query.day === 'string' ? req.query.day.trim() : '';
     const filterDay = /^\d{4}-\d{2}-\d{2}$/.test(rawDay) ? rawDay : '';
 
-    const tz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
+    const studioTz = getSetting(db, 'timezone', 'Asia/Hong_Kong');
+    const stripTz = locationId ? resolveScheduleTimezone(db, locationId) : studioTz;
     const nowDate = resolveNow(services.now);
-    const today = localDateStr(tz, nowDate);
+    const today = localDateStr(stripTz, nowDate);
     const allInstances = upcomingInstances(db, {
       days: 14, from: nowDate, classTypeId, instructorId, locationId,
     });
 
     const countsByDay = new Map();
     for (const inst of allInstances) {
-      const d = localDateStr(tz, inst.starts_at);
+      const instTz = locationId ? stripTz : (inst.effective_timezone || studioTz);
+      const d = localDateStr(instTz, inst.starts_at);
       countsByDay.set(d, (countsByDay.get(d) || 0) + 1);
     }
     const days = [];
@@ -217,7 +226,7 @@ export default function publicRoutes(services) {
     }
 
     const instances = filterDay
-      ? allInstances.filter((inst) => localDateStr(tz, inst.starts_at) === filterDay)
+      ? allInstances.filter((inst) => localDateStr(locationId ? stripTz : (inst.effective_timezone || studioTz), inst.starts_at) === filterDay)
       : allInstances;
     const types = db.prepare('SELECT * FROM class_types WHERE active = 1 ORDER BY name').all();
     const instructors = db.prepare('SELECT * FROM instructors WHERE active = 1 ORDER BY name').all();
@@ -234,6 +243,7 @@ export default function publicRoutes(services) {
       filterType: classTypeId,
       filterInstructor: instructorId,
       filterLocation: locationId,
+      stripTz,
       studioWebsite: res.locals.studioWebsite,
     });
   });
@@ -289,7 +299,7 @@ export default function publicRoutes(services) {
         res,
         email: payload.email,
         label: inst.class_name,
-        when: res.locals.fmtDt(inst.starts_at),
+        when: formatWhenInTz(inst.starts_at, inst.effective_timezone, res.locals.tz, res.locals.fmtDt),
         payload: { ...payload, verifiedByConfirm: true },
       });
     }
