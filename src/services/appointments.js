@@ -83,7 +83,7 @@ export function createAppointmentType(db, {
   durationMin = 60,
   priceCents = 0,
   bufferMin = 15,
-  color = '#2d6a4f',
+  color = '#15803d',
 } = {}) {
   const cleanName = String(name ?? '').trim().slice(0, 120);
   if (!cleanName) {
@@ -103,7 +103,7 @@ export function createAppointmentType(db, {
     throw new AppointmentError('invalid_buffer', 'Buffer minutes must be 0 or greater.');
   }
   const rawColor = String(color || '').trim();
-  const cleanColor = HEX_COLOR_RE.test(rawColor) ? rawColor : '#2d6a4f';
+  const cleanColor = HEX_COLOR_RE.test(rawColor) ? rawColor : '#15803d';
 
   const info = db.prepare(
     `INSERT INTO appointment_types (name, description, duration_min, price_cents, buffer_min, color, active)

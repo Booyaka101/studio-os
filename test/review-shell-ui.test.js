@@ -187,11 +187,12 @@ test('admin settings view gates backup download on owner role only', async () =>
   assert.match(ownerSettings.text, /\/admin\/backup/);
 });
 
-test('public/js/sw.js bumps cache to v2, excludes manifest.json from STATIC, guards origin, and uses SWR for css/js', () => {
+test('public/js/sw.js bumps cache to v3, caches theme.js, excludes manifest.json from STATIC, guards origin, and uses SWR for css/js', () => {
   const sw = fs.readFileSync(path.join(ROOT, 'public', 'js', 'sw.js'), 'utf8');
-  assert.match(sw, /const CACHE = 'studio-os-v2';/);
+  assert.match(sw, /const CACHE = 'studio-os-v3';/);
   const staticLine = sw.match(/const STATIC = \[[^\]]*\];/);
   assert.ok(staticLine, 'STATIC array defined');
+  assert.match(staticLine[0], /\/js\/theme\.js/);
   assert.doesNotMatch(staticLine[0], /\/manifest\.json/);
   assert.match(sw, /url\.origin !== self\.location\.origin/);
   for (const prefix of ['/admin', '/me', '/setup', '/staff', '/instructor', '/webhooks', '/manifest.json']) {

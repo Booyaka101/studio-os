@@ -4,18 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><%= title %> - <%= settings.studio_name || 'Studio OS' %></title>
-  <script>(function(){var r=document.documentElement;try{if(new URLSearchParams(window.location.search).get('embed')==='1'){r.dataset.embed='1';}var s=localStorage.getItem('booyaka:theme');r.dataset.theme=(s==='dark'||s==='light')?s:(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');}catch(e){r.dataset.theme='light';}})();</script>
-  <link rel="stylesheet" href="/vendor/pico.min.css">
-  <link rel="stylesheet" href="/css/custom.css">
-  <link rel="manifest" href="/manifest.json">
   <% const _brandColor = typeof brandColor !== 'undefined' ? brandColor : '#d94e2a'; %>
-  <% const _isDefaultBrand = _brandColor.toLowerCase() === '#d94e2a'; %>
+  <%- include('theme_head', { themeBrandColor: _brandColor }) %>
+  <link rel="manifest" href="/manifest.json">
   <% const _logoUrl = typeof logoUrl !== 'undefined' ? logoUrl : ''; %>
   <% const _currentPath = typeof currentPath === 'string' ? currentPath : ''; %>
   <% const isNavActive = (prefix, exact = false) => exact ? _currentPath === prefix : (_currentPath === prefix || _currentPath.startsWith(prefix + '/')); %>
   <% const isAnyActive = (prefixes) => prefixes.some((p) => isNavActive(p)); %>
-  <meta name="theme-color" content="<%= _brandColor %>">
-  <style>:root, :root:not([data-theme="dark"]), [data-theme="light"] { --brand-color: <%= _brandColor %>; --accent: <%= _brandColor %>; --pico-primary: <%= _brandColor %>; --pico-primary-background: <%= _brandColor %>; --pico-primary-border: <%= _brandColor %>; --pico-primary-hover: color-mix(in srgb, <%= _brandColor %> 88%, #000000); --pico-primary-hover-background: color-mix(in srgb, <%= _brandColor %> 88%, #000000); --pico-primary-hover-border: color-mix(in srgb, <%= _brandColor %> 88%, #000000); --pico-primary-underline: color-mix(in srgb, <%= _brandColor %> 45%, transparent); }<% if (!_isDefaultBrand) { %> html[data-theme="dark"] { --brand-color: <%= _brandColor %>; --accent: <%= _brandColor %>; --pico-primary: <%= _brandColor %>; --pico-primary-background: <%= _brandColor %>; --pico-primary-border: <%= _brandColor %>; --pico-primary-hover: color-mix(in srgb, <%= _brandColor %> 86%, #ffffff); --pico-primary-hover-background: color-mix(in srgb, <%= _brandColor %> 86%, #ffffff); --pico-primary-hover-border: color-mix(in srgb, <%= _brandColor %> 86%, #ffffff); --pico-primary-underline: color-mix(in srgb, <%= _brandColor %> 45%, transparent); }<% } %></style>
   <script src="/vendor/htmx.min.js" defer></script>
 </head>
 <body>

@@ -1,0 +1,12 @@
+<% const _alwaysEmbed = typeof forceEmbed !== 'undefined' && forceEmbed; %>
+<script>(function(){var r=document.documentElement;try{<% if (_alwaysEmbed) { %>r.dataset.embed='1';<% } else { %>if(new URLSearchParams(window.location.search).get('embed')==='1'){r.dataset.embed='1';}<% } %>var s=localStorage.getItem('booyaka:theme');r.dataset.theme=(s==='dark'||s==='light')?s:(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');}catch(e){r.dataset.theme='light';}})();</script>
+<link rel="stylesheet" href="/vendor/pico.min.css">
+<link rel="stylesheet" href="/css/custom.css">
+<% if (typeof themeBrandColor !== 'undefined' && themeBrandColor) {
+  const _tbc = String(themeBrandColor);
+  const _tbcDefault = _tbc.toLowerCase() === '#d94e2a';
+%>
+<meta name="theme-color" content="<%= _tbc %>">
+<style>html[data-theme="light"] { --brand-color: <%= _tbc %>; --accent: <%= _tbc %>; --pico-primary: <%= _tbc %>; --pico-primary-background: <%= _tbc %>; --pico-primary-border: <%= _tbc %>; --pico-primary-hover: color-mix(in srgb, <%= _tbc %> 88%, #000000); --pico-primary-hover-background: color-mix(in srgb, <%= _tbc %> 88%, #000000); --pico-primary-hover-border: color-mix(in srgb, <%= _tbc %> 88%, #000000); --pico-primary-underline: color-mix(in srgb, <%= _tbc %> 45%, transparent); }<% if (!_tbcDefault) { %> html[data-theme="dark"] { --brand-color: <%= _tbc %>; --accent: <%= _tbc %>; --pico-primary: <%= _tbc %>; --pico-primary-background: <%= _tbc %>; --pico-primary-border: <%= _tbc %>; --pico-primary-hover: color-mix(in srgb, <%= _tbc %> 86%, #ffffff); --pico-primary-hover-background: color-mix(in srgb, <%= _tbc %> 86%, #ffffff); --pico-primary-hover-border: color-mix(in srgb, <%= _tbc %> 86%, #ffffff); --pico-primary-underline: color-mix(in srgb, <%= _tbc %> 45%, transparent); }<% } %></style>
+<% } %>
+<script src="/js/theme.js" defer></script>

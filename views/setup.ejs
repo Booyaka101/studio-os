@@ -4,9 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Welcome - Studio OS setup</title>
-  <script>(function(){var r=document.documentElement;try{var s=localStorage.getItem('booyaka:theme');r.dataset.theme=(s==='dark'||s==='light')?s:(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');}catch(e){r.dataset.theme='light';}})();</script>
-  <link rel="stylesheet" href="/vendor/pico.min.css">
-  <link rel="stylesheet" href="/css/custom.css">
+  <%- include('partials/theme_head') %>
 </head>
 <body>
 <main class="container narrow">
@@ -69,25 +67,5 @@
     <small class="booyaka-credit">Christo Bosch / Booyaka101</small>
   </footer>
 </main>
-<script>
-(function () {
-  var root = document.documentElement;
-  var btn = document.getElementById('theme-toggle');
-  var sun = document.getElementById('icon-sun');
-  var moon = document.getElementById('icon-moon');
-  function sync() {
-    var dark = root.dataset.theme === 'dark';
-    if (sun) sun.classList.toggle('hidden', !dark);
-    if (moon) moon.classList.toggle('hidden', dark);
-    if (btn) btn.setAttribute('aria-pressed', String(dark));
-  }
-  sync();
-  if (btn) btn.addEventListener('click', function () {
-    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
-    try { localStorage.setItem('booyaka:theme', root.dataset.theme); } catch (e) {}
-    sync();
-  });
-})();
-</script>
 </body>
 </html>

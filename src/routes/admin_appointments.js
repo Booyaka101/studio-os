@@ -100,7 +100,7 @@ export default function adminAppointmentsRoutes(services) {
         durationMin: b.duration_min === undefined || b.duration_min === '' ? 60 : Number(b.duration_min),
         priceCents,
         bufferMin: b.buffer_min === undefined || b.buffer_min === '' ? 15 : Number(b.buffer_min),
-        color: b.color || '#2d6a4f',
+        color: b.color || '#15803d',
       });
       audit(db, who(req), 'appointment_type_create', `appointment_type:${created.id} ${created.name}`);
       req.session.flash = `Session type "${created.name}" created.`;
