@@ -91,14 +91,14 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
   // Dynamic PWA manifest reflecting studio name and brand color (mounted before express.static).
   app.get('/manifest.json', (req, res) => {
     const studioName = getSetting(db, 'studio_name', '') || 'Studio OS';
-    const themeColor = sanitizeBrandColor(getSetting(db, 'brand_color', '#4f7cac'));
+    const themeColor = sanitizeBrandColor(getSetting(db, 'brand_color', '#d94e2a'));
     res.json({
       name: studioName,
       short_name: studioName,
       description: 'Class schedule and bookings',
       start_url: '/',
       display: 'standalone',
-      background_color: '#ffffff',
+      background_color: '#f8f8f9',
       theme_color: themeColor,
       icons: [
         {
@@ -296,7 +296,7 @@ export function createApp({ db, mailer, smsService, stripeService, env = process
     // locals middleware has run, and the layout can't render without these.
     res.locals = {
       settings: {}, user: null, flash: null,
-      brandColor: '#4f7cac', logoUrl: '', studioWebsite: '',
+      brandColor: '#d94e2a', logoUrl: '', studioWebsite: '',
       smsConfigured: services.sms.twilioConfigured,
       demoMode: env.DEMO_MODE === '1',
       refCode: '',

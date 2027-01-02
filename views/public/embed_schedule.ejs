@@ -1,13 +1,15 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><%= title %> - <%= settings.studio_name || 'Studio OS' %></title>
+  <script>(function(){var r=document.documentElement;r.dataset.embed='1';try{var s=localStorage.getItem('booyaka:theme');r.dataset.theme=(s==='dark'||s==='light')?s:(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');}catch(e){r.dataset.theme='light';}})();</script>
   <link rel="stylesheet" href="/vendor/pico.min.css">
   <link rel="stylesheet" href="/css/custom.css">
   <meta name="theme-color" content="<%= brandColor %>">
-  <style>:root, :root:not([data-theme="dark"]), [data-theme="light"] { --brand-color: <%= brandColor %>; --pico-primary: <%= brandColor %>; --pico-primary-background: <%= brandColor %>; --pico-primary-border: <%= brandColor %>; --pico-primary-hover: <%= brandColor %>; --pico-primary-hover-background: <%= brandColor %>; --pico-primary-hover-border: <%= brandColor %>; --pico-primary-underline: color-mix(in srgb, <%= brandColor %> 50%, transparent); }</style>
+  <% const _isDefaultBrand = String(brandColor || '').toLowerCase() === '#d94e2a'; %>
+  <style>:root, :root:not([data-theme="dark"]), [data-theme="light"] { --brand-color: <%= brandColor %>; --accent: <%= brandColor %>; --pico-primary: <%= brandColor %>; --pico-primary-background: <%= brandColor %>; --pico-primary-border: <%= brandColor %>; --pico-primary-hover: color-mix(in srgb, <%= brandColor %> 88%, #000000); --pico-primary-hover-background: color-mix(in srgb, <%= brandColor %> 88%, #000000); --pico-primary-hover-border: color-mix(in srgb, <%= brandColor %> 88%, #000000); --pico-primary-underline: color-mix(in srgb, <%= brandColor %> 45%, transparent); }<% if (!_isDefaultBrand) { %> html[data-theme="dark"] { --brand-color: <%= brandColor %>; --accent: <%= brandColor %>; --pico-primary: <%= brandColor %>; --pico-primary-background: <%= brandColor %>; --pico-primary-border: <%= brandColor %>; --pico-primary-hover: color-mix(in srgb, <%= brandColor %> 86%, #ffffff); --pico-primary-hover-background: color-mix(in srgb, <%= brandColor %> 86%, #ffffff); --pico-primary-hover-border: color-mix(in srgb, <%= brandColor %> 86%, #ffffff); --pico-primary-underline: color-mix(in srgb, <%= brandColor %> 45%, transparent); }<% } %></style>
 </head>
 <body class="embed-body">
 <main class="container embed-container">
@@ -55,10 +57,10 @@
         <div class="right">
           <% const left = inst.capacity - inst.booked_count; %>
           <% if (left > 0) { %>
-            <span class="badge badge-brand"><%= left %> spot<%= left === 1 ? '' : 's' %> left</span>
+            <span class="badge badge-brand tabular-nums"><%= left %> spot<%= left === 1 ? '' : 's' %> left</span>
             <a href="/class/<%= inst.id %>" target="_top" role="button" class="slim">Book</a>
           <% } else { %>
-            <span class="badge badge-warn">Full<% if (inst.waitlist_count) { %> · <%= inst.waitlist_count %> waitlisted<% } %></span>
+            <span class="badge badge-warn tabular-nums">Full<% if (inst.waitlist_count) { %> · <%= inst.waitlist_count %> waitlisted<% } %></span>
             <a href="/class/<%= inst.id %>" target="_top" role="button" class="slim outline">Join waitlist</a>
           <% } %>
         </div>
@@ -67,5 +69,13 @@
   <% } %>
   <p class="embed-footer"><small><a href="/" target="_top">View full schedule at <%= settings.studio_name || 'Studio OS' %></a></small></p>
 </main>
+<script>
+window.addEventListener('message', function (ev) {
+  if (ev.origin !== window.location.origin) return;
+  if (ev.data && ev.data.type === 'booyaka:theme' && (ev.data.theme === 'light' || ev.data.theme === 'dark')) {
+    document.documentElement.dataset.theme = ev.data.theme;
+  }
+});
+</script>
 </body>
 </html>

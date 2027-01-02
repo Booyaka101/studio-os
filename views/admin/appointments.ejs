@@ -11,7 +11,7 @@
     </div>
     <div class="grid">
       <label>Price <input type="number" name="price" value="0" min="0" step="0.01" required></label>
-      <label>Color <input type="color" name="color" value="#2d6a4f"></label>
+      <label>Color <input type="color" name="color" value="#15803d"></label>
     </div>
     <label>Description <textarea name="description" rows="2" placeholder="What is included in this session"></textarea></label>
     <button type="submit">Create session type</button>
@@ -23,7 +23,7 @@
   <p>No private session types yet.</p>
 <% } else { %>
   <% for (const t of appointmentTypes) { %>
-    <article class="class-row" style="border-left: 5px solid <%= t.color || '#2d6a4f' %>">
+    <article class="class-row" style="border-left: 5px solid <%= t.color || '#15803d' %>">
       <div class="grid">
         <div>
           <strong><%= t.name %></strong>

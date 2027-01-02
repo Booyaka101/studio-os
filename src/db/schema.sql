@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS class_types (
   capacity            INTEGER NOT NULL DEFAULT 10,
   drop_in_price_cents INTEGER NOT NULL DEFAULT 0,
   credits_required    INTEGER NOT NULL DEFAULT 1,
-  color               TEXT NOT NULL DEFAULT '#4f7cac',
+  color               TEXT NOT NULL DEFAULT '#d94e2a',
   active              INTEGER NOT NULL DEFAULT 1
 );
 

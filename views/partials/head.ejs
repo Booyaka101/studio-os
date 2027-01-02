@@ -1,19 +1,21 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><%= title %> - <%= settings.studio_name || 'Studio OS' %></title>
+  <script>(function(){var r=document.documentElement;try{if(new URLSearchParams(window.location.search).get('embed')==='1'){r.dataset.embed='1';}var s=localStorage.getItem('booyaka:theme');r.dataset.theme=(s==='dark'||s==='light')?s:(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');}catch(e){r.dataset.theme='light';}})();</script>
   <link rel="stylesheet" href="/vendor/pico.min.css">
   <link rel="stylesheet" href="/css/custom.css">
   <link rel="manifest" href="/manifest.json">
-  <% const _brandColor = typeof brandColor !== 'undefined' ? brandColor : '#4f7cac'; %>
+  <% const _brandColor = typeof brandColor !== 'undefined' ? brandColor : '#d94e2a'; %>
+  <% const _isDefaultBrand = _brandColor.toLowerCase() === '#d94e2a'; %>
   <% const _logoUrl = typeof logoUrl !== 'undefined' ? logoUrl : ''; %>
   <% const _currentPath = typeof currentPath === 'string' ? currentPath : ''; %>
   <% const isNavActive = (prefix, exact = false) => exact ? _currentPath === prefix : (_currentPath === prefix || _currentPath.startsWith(prefix + '/')); %>
   <% const isAnyActive = (prefixes) => prefixes.some((p) => isNavActive(p)); %>
   <meta name="theme-color" content="<%= _brandColor %>">
-  <style>:root, :root:not([data-theme="dark"]), [data-theme="light"] { --brand-color: <%= _brandColor %>; --pico-primary: <%= _brandColor %>; --pico-primary-background: <%= _brandColor %>; --pico-primary-border: <%= _brandColor %>; --pico-primary-hover: <%= _brandColor %>; --pico-primary-hover-background: <%= _brandColor %>; --pico-primary-hover-border: <%= _brandColor %>; --pico-primary-underline: color-mix(in srgb, <%= _brandColor %> 50%, transparent); }</style>
+  <style>:root, :root:not([data-theme="dark"]), [data-theme="light"] { --brand-color: <%= _brandColor %>; --accent: <%= _brandColor %>; --pico-primary: <%= _brandColor %>; --pico-primary-background: <%= _brandColor %>; --pico-primary-border: <%= _brandColor %>; --pico-primary-hover: color-mix(in srgb, <%= _brandColor %> 88%, #000000); --pico-primary-hover-background: color-mix(in srgb, <%= _brandColor %> 88%, #000000); --pico-primary-hover-border: color-mix(in srgb, <%= _brandColor %> 88%, #000000); --pico-primary-underline: color-mix(in srgb, <%= _brandColor %> 45%, transparent); }<% if (!_isDefaultBrand) { %> html[data-theme="dark"] { --brand-color: <%= _brandColor %>; --accent: <%= _brandColor %>; --pico-primary: <%= _brandColor %>; --pico-primary-background: <%= _brandColor %>; --pico-primary-border: <%= _brandColor %>; --pico-primary-hover: color-mix(in srgb, <%= _brandColor %> 86%, #ffffff); --pico-primary-hover-background: color-mix(in srgb, <%= _brandColor %> 86%, #ffffff); --pico-primary-hover-border: color-mix(in srgb, <%= _brandColor %> 86%, #ffffff); --pico-primary-underline: color-mix(in srgb, <%= _brandColor %> 45%, transparent); }<% } %></style>
   <script src="/vendor/htmx.min.js" defer></script>
 </head>
 <body>
@@ -23,11 +25,21 @@
   <span>Admin: <code>owner@example.com</code> / <code>studio-demo</code> · Instructor: <code>mei@example.com</code> / <code>studio-demo</code><% if (!user) { %> · <a href="/admin/login">Staff login</a><% } %></span>
 </div>
 <% } %>
-<nav class="container site-nav" aria-label="Main navigation">
+<nav class="container site-nav" aria-label="Main navigation" data-hide-embed>
   <ul>
     <li>
       <a href="/" class="brand">
-        <% if (_logoUrl) { %><img src="<%= _logoUrl %>" alt="" class="studio-logo"><% } %>
+        <% if (_logoUrl) { %>
+          <img src="<%= _logoUrl %>" alt="" class="studio-logo">
+        <% } else { %>
+          <svg class="brand-mark" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <rect x="0.75" y="0.75" width="14.5" height="14.5" rx="2" stroke="currentColor" stroke-width="1.25"/>
+            <rect x="3" y="3" width="5.5" height="5.5" rx="0.75" fill="var(--accent)"/>
+            <line x1="10.25" y1="3.5" x2="13" y2="3.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="square"/>
+            <line x1="10.25" y1="6.5" x2="13" y2="6.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="square"/>
+            <line x1="3" y1="11.5" x2="13" y2="11.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="square"/>
+          </svg>
+        <% } %>
         <span class="brand-copy">
           <strong><%= settings.studio_name || 'Studio OS' %></strong>
           <% if (settings.studio_tagline && ((typeof adminNav !== 'undefined' && adminNav === false) || !user)) { %>
@@ -49,10 +61,16 @@
     <% } else if (user) { %>
       <li><a href="/admin" role="button" class="outline slim">Admin</a></li>
     <% } %>
+    <li>
+      <button type="button" class="icon-btn theme-toggle-btn" id="theme-toggle" aria-label="Switch theme" title="Switch light/dark theme">
+        <svg id="icon-sun" class="hidden" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M12.4 3.6l-1.05 1.05M4.65 11.35L3.6 12.4"/></svg>
+        <svg id="icon-moon" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M12.75 9.9A5.25 5.25 0 0 1 6.1 3.25a5.5 5.5 0 1 0 6.65 6.65z"/></svg>
+      </button>
+    </li>
   </ul>
 </nav>
 <% if (user && user.role === 'instructor' && (typeof adminNav !== 'undefined' ? adminNav : true)) { %>
-<nav class="container admin-nav" aria-label="Instructor navigation">
+<nav class="container admin-nav" aria-label="Instructor navigation" data-hide-embed>
   <ul>
     <li><a href="/instructor/schedule" class="<%= isNavActive('/instructor/schedule') ? 'active' : '' %>">My schedule</a></li>
     <li><a href="/staff/security" class="<%= isNavActive('/staff/security') ? 'active' : '' %>">Account security</a></li>
@@ -66,7 +84,7 @@
   const commerceRoutes = ['/admin/products', '/admin/promos', '/admin/gift-cards', '/admin/ledger', '/admin/reports'];
   const systemRoutes = ['/admin/import', '/admin/settings', '/staff/security'];
 %>
-<nav class="container admin-nav" aria-label="Admin navigation">
+<nav class="container admin-nav" aria-label="Admin navigation" data-hide-embed>
   <ul class="admin-nav-row">
     <li><a href="/admin" class="<%= isNavActive('/admin', true) ? 'active' : '' %>">Dashboard</a></li>
     <li><a href="/admin/kiosk" class="<%= isNavActive('/admin/kiosk') ? 'active' : '' %>">Kiosk</a></li>

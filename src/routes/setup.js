@@ -40,8 +40,8 @@ export default function setupRoutes({ db, now }) {
         const ins = db.prepare(
           'INSERT INTO class_types (name, description, duration_min, capacity, drop_in_price_cents, credits_required, color) VALUES (?, ?, ?, ?, ?, ?, ?)'
         );
-        ins.run('Yoga Flow', 'All-levels vinyasa flow.', 60, 14, 18000, 1, '#4f7cac');
-        ins.run('Mat Pilates', 'Core-focused mat work.', 55, 10, 20000, 1, '#a06cd5');
+        ins.run('Yoga Flow', 'All-levels vinyasa flow.', 60, 14, 18000, 1, '#d94e2a');
+        ins.run('Mat Pilates', 'Core-focused mat work.', 55, 10, 20000, 1, '#0369a1');
       }
       setSetting(db, 'setup_complete', '1');
       audit(db, email, 'setup_complete', 'studio');

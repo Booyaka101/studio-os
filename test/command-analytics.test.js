@@ -127,9 +127,9 @@ test('charts: SVG builders render curves/bars/tooltips, empty states, and escape
     { className: 'Mat Flow', pct: 55, booked: 11, capacity: 20 },
     { className: 'Early Stretch', pct: 20, booked: 2, capacity: 10 },
   ]);
-  assert.match(hBars, /fill="#16a34a"/);
-  assert.match(hBars, /fill="var\(--brand-color, #4f7cac\)"/);
-  assert.match(hBars, /fill="#d97706"/);
+  assert.match(hBars, /fill="var\(--forest, #15803d\)"/);
+  assert.match(hBars, /fill="var\(--brand-color, #d94e2a\)"/);
+  assert.match(hBars, /fill="var\(--ochre, #b45309\)"/);
   assert.match(hBars, /85%/);
   assert.doesNotMatch(hBars, /<b onclick/);
   assert.match(hBars, /&lt;b onclick=&quot;x\(\)&quot;&gt;Pro&lt;\/b&gt;/);

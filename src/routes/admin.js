@@ -1424,7 +1424,7 @@ export default function adminRoutes(services, { env = process.env } = {}) {
     if (b.brand_color !== undefined) {
       const color = String(b.brand_color).trim();
       if (!color) {
-        setSetting(db, 'brand_color', '#4f7cac');
+        setSetting(db, 'brand_color', '#d94e2a');
       } else if (/^#[0-9a-fA-F]{6}$/.test(color)) {
         setSetting(db, 'brand_color', color.toLowerCase());
       } else {

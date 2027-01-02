@@ -13,8 +13,8 @@
   <article class="kpi-card">
     <small>Today's occupancy</small>
     <h2 style="margin:0.2rem 0;"><%= kpis.todayOccupancyPct %>%</h2>
-    <div class="capacity-bar" style="background:#e2e8f0;height:6px;border-radius:999px;overflow:hidden;margin:0.35rem 0;">
-      <div class="capacity-fill" style="width:<%= Math.min(100, kpis.todayOccupancyPct) %>%;height:100%;background:var(--brand-color,#4f7cac);border-radius:999px;"></div>
+    <div class="capacity-bar capacity-bar-wide">
+      <div class="capacity-fill" style="width:<%= Math.min(100, kpis.todayOccupancyPct) %>%;"></div>
     </div>
     <small><%= kpis.todayBookedCount %>/<%= kpis.todayCapacityTotal %> spots booked</small>
   </article>
@@ -41,7 +41,7 @@
     <small><a href="/admin/reports">Full analytics &amp; reports</a></small>
   </div>
   <%- revenueSparklineSvg %>
-  <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:0.85rem;padding-top:0.75rem;border-top:1px solid rgba(15,23,42,0.08);">
+  <div class="dashboard-quick-actions">
     <a href="/admin/schedule" role="button" class="slim">New Class</a>
     <a href="/admin/kiosk" role="button" class="slim outline">Open Kiosk</a>
     <a href="/admin/pos" role="button" class="slim outline">Open POS</a>
@@ -77,8 +77,8 @@
         </div>
         <div class="right">
           <a href="/admin/instances/<%= c.id %>"><%= c.booked_count %>/<%= c.capacity %> booked<% if (c.waitlist_count) { %> · +<%= c.waitlist_count %> WL<% } %></a>
-          <div class="capacity-bar" style="background:#e2e8f0;height:6px;border-radius:999px;overflow:hidden;margin-top:0.35rem;">
-            <div class="capacity-fill" style="width:<%= capPct %>%;height:100%;background:<%= capPct >= 85 ? '#16a34a' : 'var(--brand-color,#4f7cac)' %>;border-radius:999px;"></div>
+          <div class="capacity-bar" style="margin-top:0.35rem;">
+            <div class="capacity-fill <%= capPct >= 85 ? 'is-ok' : '' %>" style="width:<%= capPct %>%;"></div>
           </div>
         </div>
       </div>
