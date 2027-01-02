@@ -4,8 +4,8 @@
   "description": "Class schedule and bookings",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#4f7cac",
+  "background_color": "#f8f8f9",
+  "theme_color": "#d94e2a",
   "icons": [
     {
       "src": "/js/icon.svg",

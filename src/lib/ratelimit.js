@@ -77,7 +77,7 @@ export function createRateLimiter({
       // The app-wide limiter runs before the view locals exist.
       res.locals = {
         settings: {}, user: null, flash: null,
-        brandColor: '#4f7cac', logoUrl: '', studioWebsite: '',
+        brandColor: '#d94e2a', logoUrl: '', studioWebsite: '',
         csrfToken: (req.session && req.session.csrf) || '',
         ...res.locals,
       };

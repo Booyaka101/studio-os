@@ -168,7 +168,7 @@ test('admin routes validate enums, numbers, and sanitize class_types.color witho
   });
   assert.equal(ctCreate.status, 302);
   const ct = db.prepare("SELECT * FROM class_types WHERE name = 'Color Test'").get();
-  assert.equal(ct.color, '#4f7cac');
+  assert.equal(ct.color, '#d94e2a');
 
   const ctUpdate = await agent.post(`/admin/class-types/${ct.id}`).type('form').send({
     _csrf,

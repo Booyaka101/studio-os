@@ -1,7 +1,7 @@
 // Service worker: cache-first for vendored libs, stale-while-revalidate for
 // app CSS/JS, and network-only for dynamic/authenticated routes & /manifest.json.
-const CACHE = 'studio-os-v2';
-const STATIC = ['/vendor/pico.min.css', '/vendor/htmx.min.js', '/css/custom.css'];
+const CACHE = 'studio-os-v3';
+const STATIC = ['/vendor/pico.min.css', '/vendor/htmx.min.js', '/css/custom.css', '/js/theme.js'];
 const SWR_PREFIXES = ['/css/', '/js/'];
 const BYPASS_PREFIXES = ['/admin', '/me', '/setup', '/staff', '/instructor', '/webhooks', '/manifest.json'];
 

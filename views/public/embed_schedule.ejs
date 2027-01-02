@@ -1,13 +1,10 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><%= title %> - <%= settings.studio_name || 'Studio OS' %></title>
-  <link rel="stylesheet" href="/vendor/pico.min.css">
-  <link rel="stylesheet" href="/css/custom.css">
-  <meta name="theme-color" content="<%= brandColor %>">
-  <style>:root, :root:not([data-theme="dark"]), [data-theme="light"] { --brand-color: <%= brandColor %>; --pico-primary: <%= brandColor %>; --pico-primary-background: <%= brandColor %>; --pico-primary-border: <%= brandColor %>; --pico-primary-hover: <%= brandColor %>; --pico-primary-hover-background: <%= brandColor %>; --pico-primary-hover-border: <%= brandColor %>; --pico-primary-underline: color-mix(in srgb, <%= brandColor %> 50%, transparent); }</style>
+  <%- include('../partials/theme_head', { forceEmbed: true, themeBrandColor: brandColor }) %>
 </head>
 <body class="embed-body">
 <main class="container embed-container">
@@ -55,10 +52,10 @@
         <div class="right">
           <% const left = inst.capacity - inst.booked_count; %>
           <% if (left > 0) { %>
-            <span class="badge badge-brand"><%= left %> spot<%= left === 1 ? '' : 's' %> left</span>
+            <span class="badge badge-brand tabular-nums"><%= left %> spot<%= left === 1 ? '' : 's' %> left</span>
             <a href="/class/<%= inst.id %>" target="_top" role="button" class="slim">Book</a>
           <% } else { %>
-            <span class="badge badge-warn">Full<% if (inst.waitlist_count) { %> · <%= inst.waitlist_count %> waitlisted<% } %></span>
+            <span class="badge badge-warn tabular-nums">Full<% if (inst.waitlist_count) { %> · <%= inst.waitlist_count %> waitlisted<% } %></span>
             <a href="/class/<%= inst.id %>" target="_top" role="button" class="slim outline">Join waitlist</a>
           <% } %>
         </div>

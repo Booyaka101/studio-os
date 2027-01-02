@@ -116,7 +116,7 @@ test('upgrade from populated v0.8.0 (schema v6) to v0.9.0 (schema v19) preserves
       assert.equal(getSetting(db, 'setup_complete'), '1');
 
       // Wave 1-3 DEFAULT_SETTINGS seeded
-      assert.equal(getSetting(db, 'brand_color'), '#4f7cac');
+      assert.equal(getSetting(db, 'brand_color'), '#d94e2a');
       assert.equal(getSetting(db, 'sms_reminder_hours_before'), '2');
       assert.equal(getSetting(db, 'late_cancel_fee_cents'), '0');
       assert.equal(getSetting(db, 'no_show_fee_cents'), '0');

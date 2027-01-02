@@ -50,16 +50,16 @@ function smtpSink() {
 
 test('branding defaults and sanitization helpers reject XSS payloads', () => {
   const db = openDb(':memory:');
-  assert.equal(getSetting(db, 'brand_color'), '#4f7cac');
+  assert.equal(getSetting(db, 'brand_color'), '#d94e2a');
   assert.equal(getSetting(db, 'studio_tagline'), '');
   assert.equal(getSetting(db, 'studio_address'), '');
   assert.equal(getSetting(db, 'studio_website'), '');
   assert.equal(getSetting(db, 'logo_url'), '');
 
   assert.equal(sanitizeBrandColor('#2A9D8F'), '#2a9d8f');
-  assert.equal(sanitizeBrandColor('#fff'), '#4f7cac');
-  assert.equal(sanitizeBrandColor('red'), '#4f7cac');
-  assert.equal(sanitizeBrandColor('#123456;}</style><script>alert(1)</script>'), '#4f7cac');
+  assert.equal(sanitizeBrandColor('#fff'), '#d94e2a');
+  assert.equal(sanitizeBrandColor('red'), '#d94e2a');
+  assert.equal(sanitizeBrandColor('#123456;}</style><script>alert(1)</script>'), '#d94e2a');
   assert.equal(sanitizeBrandColor('javascript:alert(1)', '#112233'), '#112233');
 
   assert.equal(sanitizeHttpUrl(''), '');
@@ -84,7 +84,7 @@ test('branding defaults and sanitization helpers reject XSS payloads', () => {
     ctaUrl: 'https://lotus.hk/me?token=abc',
     ctaLabel: 'Manage <Booking>',
   });
-  assert.match(html, /#4f7cac/);
+  assert.match(html, /#d94e2a/);
   assert.match(html, /Lotus &lt;Studio&gt;/);
   assert.match(html, /Breath &amp; Movement/);
   assert.match(html, /88 Central St/);
@@ -119,7 +119,7 @@ test('dynamic /manifest.json and public views reflect branding and block XSS', a
   assert.equal(manifestRes.body.name, 'Harbour Pilates');
   assert.equal(manifestRes.body.short_name, 'Harbour Pilates');
   assert.equal(manifestRes.body.theme_color, '#2b7a78');
-  assert.equal(manifestRes.body.background_color, '#ffffff');
+  assert.equal(manifestRes.body.background_color, '#f8f8f9');
   assert.equal(manifestRes.body.display, 'standalone');
   assert.equal(manifestRes.body.start_url, '/');
   assert.equal(manifestRes.body.icons[0].src, '/js/icon.svg');
@@ -140,11 +140,11 @@ test('dynamic /manifest.json and public views reflect branding and block XSS', a
   setSetting(db, 'studio_tagline', '<script>alert("xss")</script>');
 
   const tamperedManifest = await request(app).get('/manifest.json');
-  assert.equal(tamperedManifest.body.theme_color, '#4f7cac');
+  assert.equal(tamperedManifest.body.theme_color, '#d94e2a');
 
   const tamperedHome = await request(app).get('/');
   assert.equal(tamperedHome.status, 200);
-  assert.match(tamperedHome.text, /<meta name="theme-color" content="#4f7cac">/);
+  assert.match(tamperedHome.text, /<meta name="theme-color" content="#d94e2a">/);
   assert.doesNotMatch(tamperedHome.text, /class="studio-logo"/);
   assert.doesNotMatch(tamperedHome.text, /javascript:alert/);
   assert.doesNotMatch(tamperedHome.text, /data:text\/html/);

@@ -47,11 +47,11 @@ function isSafeMarkdownUrl(rawUrl, attrName) {
 /**
  * Validate a 6-digit hex color (#rrggbb). Returns lowercase hex or fallback.
  */
-export function sanitizeBrandColor(hex, fallback = '#4f7cac') {
+export function sanitizeBrandColor(hex, fallback = '#d94e2a') {
   const val = String(hex ?? '').trim();
   if (HEX_COLOR_RE.test(val)) return val.toLowerCase();
   const fb = String(fallback ?? '').trim();
-  return HEX_COLOR_RE.test(fb) ? fb.toLowerCase() : '#4f7cac';
+  return HEX_COLOR_RE.test(fb) ? fb.toLowerCase() : '#d94e2a';
 }
 
 /**
@@ -92,7 +92,7 @@ function formatEmailParagraphs(text) {
   return blocks
     .map((block) => {
       const inner = escapeHtml(block).replace(/\r?\n/g, '<br>');
-      return `<p style="margin:0 0 16px 0;color:#1f2937;font-size:15px;line-height:1.6;">${inner}</p>`;
+      return `<p style="margin:0 0 16px 0;color:#111113;font-size:15px;line-height:1.6;">${inner}</p>`;
     })
     .join('\n');
 }
@@ -103,7 +103,7 @@ function formatEmailParagraphs(text) {
  */
 export function renderBrandedEmailHtml({
   studio = 'Studio OS',
-  brandColor = '#4f7cac',
+  brandColor = '#d94e2a',
   tagline = '',
   address = '',
   subject = '',
@@ -134,7 +134,7 @@ export function renderBrandedEmailHtml({
     : '';
 
   const addressLine = safeAddress
-    ? `<div style="margin-top:4px;color:#6b7280;font-size:12px;">${safeAddress}</div>`
+    ? `<div style="margin-top:4px;color:#71717a;font-size:12px;">${safeAddress}</div>`
     : '';
 
   return `<!DOCTYPE html>
@@ -144,11 +144,11 @@ export function renderBrandedEmailHtml({
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${safeSubject}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f3f4f6;padding:24px 12px;">
+<body style="margin:0;padding:0;background-color:#f8f8f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f8f8f9;padding:24px 12px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background-color:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #e5e7eb;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background-color:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #e8e8ec;">
           <tr>
             <td bgcolor="${safeColor}" style="background-color:${safeColor};padding:20px 24px;color:#ffffff;">
               <div style="font-size:20px;font-weight:700;letter-spacing:-0.01em;color:#ffffff;">${safeStudio}</div>
@@ -162,8 +162,8 @@ export function renderBrandedEmailHtml({
             </td>
           </tr>
           <tr>
-            <td style="padding:16px 24px;background-color:#f9fafb;border-top:1px solid #e5e7eb;color:#6b7280;font-size:12px;line-height:1.5;">
-              <strong style="color:#4b5563;">${safeStudio}</strong>
+            <td style="padding:16px 24px;background-color:#f1f1f3;border-top:1px solid #e8e8ec;color:#71717a;font-size:12px;line-height:1.5;">
+              <strong style="color:#52525b;">${safeStudio}</strong>
               ${addressLine}
             </td>
           </tr>
@@ -211,7 +211,7 @@ export const buildBrandedEmailHtml = renderBrandedEmailHtml;
  */
 export function withBrandedHtml(db, tpl, { ctaUrl = '', ctaLabel = '' } = {}) {
   const studio = getSetting(db, 'studio_name', 'Studio OS') || 'Studio OS';
-  const brandColor = sanitizeBrandColor(getSetting(db, 'brand_color', '#4f7cac'));
+  const brandColor = sanitizeBrandColor(getSetting(db, 'brand_color', '#d94e2a'));
   const tagline = getSetting(db, 'studio_tagline', '');
   const address = getSetting(db, 'studio_address', '');
   const html = renderBrandedEmailHtml({

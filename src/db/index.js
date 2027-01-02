@@ -44,7 +44,7 @@ const DEFAULT_SETTINGS = {
   reminder_hours_before: '24',
   sms_reminder_hours_before: '2',
   pass_expiry_notice_days: '7',
-  brand_color: '#4f7cac',
+  brand_color: '#d94e2a',
   studio_tagline: '',
   studio_address: '',
   studio_website: '',

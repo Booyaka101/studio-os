@@ -18,8 +18,8 @@ function emptySvg(width, height, label, message) {
   const baselineY = h - 22;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="100%" height="${h}" role="img" aria-label="${safeLabel}" class="svg-chart svg-chart-empty" style="display:block;max-width:100%;">`
     + `<title>${safeLabel}</title>`
-    + `<line x1="16" y1="${baselineY}" x2="${w - 16}" y2="${baselineY}" stroke="rgba(100,116,139,0.25)" stroke-width="1" stroke-dasharray="4 4"/>`
-    + `<text x="${w / 2}" y="${Math.round(h / 2)}" text-anchor="middle" fill="#64748b" font-size="12" font-family="system-ui,-apple-system,sans-serif">${safeMsg}</text>`
+    + `<line x1="16" y1="${baselineY}" x2="${w - 16}" y2="${baselineY}" stroke="var(--border-strong, rgba(15,15,20,0.16))" stroke-width="1" stroke-dasharray="4 4"/>`
+    + `<text x="${w / 2}" y="${Math.round(h / 2)}" text-anchor="middle" fill="var(--ink-3, #71717a)" font-size="12" font-family="system-ui,-apple-system,sans-serif">${safeMsg}</text>`
     + `</svg>`;
 }
 
@@ -93,7 +93,7 @@ export function buildSparklineSvg(points, {
 
   const dots = coords.map((c) => {
     const tip = escapeHtml(`${c.ptLabel}: ${fmt(c.val)}`);
-    return `<circle cx="${fmt2(c.x)}" cy="${fmt2(c.y)}" r="3.5" fill="var(--brand-color, #4f7cac)" stroke="#ffffff" stroke-width="1.5"><title>${tip}</title></circle>`;
+    return `<circle cx="${fmt2(c.x)}" cy="${fmt2(c.y)}" r="3.5" fill="var(--brand-color, #d94e2a)" stroke="var(--surface-2, #ffffff)" stroke-width="1.5"><title>${tip}</title></circle>`;
   }).join('');
 
   const tickIndices = coords.length <= 2
@@ -104,14 +104,14 @@ export function buildSparklineSvg(points, {
     const c = coords[idx];
     const anchor = pos === 0 && coords.length > 1 ? 'start'
       : (pos === uniqueTicks.length - 1 && coords.length > 1 ? 'end' : 'middle');
-    return `<text x="${fmt2(c.x)}" y="${h - 6}" text-anchor="${anchor}" fill="#64748b" font-size="10" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(c.ptLabel)}</text>`;
+    return `<text x="${fmt2(c.x)}" y="${h - 6}" text-anchor="${anchor}" fill="var(--ink-3, #71717a)" font-size="10" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">${escapeHtml(c.ptLabel)}</text>`;
   }).join('');
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="100%" height="${h}" role="img" aria-label="${safeLabel}" class="svg-chart svg-sparkline" style="display:block;max-width:100%;">`
     + `<title>${safeLabel}</title>`
-    + `<line x1="${padX}" y1="${baseY}" x2="${w - padX}" y2="${baseY}" stroke="rgba(100,116,139,0.22)" stroke-width="1"/>`
-    + `<path d="${areaPath}" fill="var(--brand-color, #4f7cac)" fill-opacity="0.14"/>`
-    + `<path d="${linePath}" fill="none" stroke="var(--brand-color, #4f7cac)" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/>`
+    + `<line x1="${padX}" y1="${baseY}" x2="${w - padX}" y2="${baseY}" stroke="var(--border-strong, rgba(15,15,20,0.16))" stroke-width="1"/>`
+    + `<path d="${areaPath}" fill="var(--brand-color, #d94e2a)" fill-opacity="0.14"/>`
+    + `<path d="${linePath}" fill="none" stroke="var(--brand-color, #d94e2a)" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/>`
     + dots
     + xLabels
     + `</svg>`;
@@ -158,28 +158,28 @@ export function buildBarChartSvg(bars, {
     const formattedVal = fmt(val);
     const tip = escapeHtml(`${barLabel}: ${formattedVal}`);
     const valText = items.length <= 12 && val > 0
-      ? `<text x="${fmt2(x + barW / 2)}" y="${fmt2(Math.max(12, y - 5))}" text-anchor="middle" fill="#334155" font-size="10" font-weight="600" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(formattedVal)}</text>`
+      ? `<text x="${fmt2(x + barW / 2)}" y="${fmt2(Math.max(12, y - 5))}" text-anchor="middle" fill="var(--ink-2, #52525b)" font-size="10" font-weight="600" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">${escapeHtml(formattedVal)}</text>`
       : '';
     return `<g>`
-      + `<rect x="${fmt2(x)}" y="${fmt2(y)}" width="${fmt2(barW)}" height="${fmt2(barH)}" rx="4" fill="var(--brand-color, #4f7cac)"><title>${tip}</title></rect>`
+      + `<rect x="${fmt2(x)}" y="${fmt2(y)}" width="${fmt2(barW)}" height="${fmt2(barH)}" rx="4" fill="var(--brand-color, #d94e2a)"><title>${tip}</title></rect>`
       + valText
-      + `<text x="${fmt2(x + barW / 2)}" y="${h - 8}" text-anchor="middle" fill="#64748b" font-size="11" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(barLabel)}</text>`
+      + `<text x="${fmt2(x + barW / 2)}" y="${h - 8}" text-anchor="middle" fill="var(--ink-3, #71717a)" font-size="11" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">${escapeHtml(barLabel)}</text>`
       + `</g>`;
   }).join('');
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="100%" height="${h}" role="img" aria-label="${safeLabel}" class="svg-chart svg-bar-chart" style="display:block;max-width:100%;">`
     + `<title>${safeLabel}</title>`
-    + `<line x1="${padX}" y1="${fmt2(midY)}" x2="${w - padX}" y2="${fmt2(midY)}" stroke="rgba(100,116,139,0.16)" stroke-width="1" stroke-dasharray="3 3"/>`
-    + `<line x1="${padX}" y1="${baseY}" x2="${w - padX}" y2="${baseY}" stroke="rgba(100,116,139,0.28)" stroke-width="1"/>`
+    + `<line x1="${padX}" y1="${fmt2(midY)}" x2="${w - padX}" y2="${fmt2(midY)}" stroke="var(--border, rgba(15,15,20,0.08))" stroke-width="1" stroke-dasharray="3 3"/>`
+    + `<line x1="${padX}" y1="${baseY}" x2="${w - padX}" y2="${baseY}" stroke="var(--border-strong, rgba(15,15,20,0.16))" stroke-width="1"/>`
     + barNodes
     + `</svg>`;
 }
 
 function pctColor(pct) {
-  if (pct >= 80) return '#16a34a';
-  if (pct >= 45) return 'var(--brand-color, #4f7cac)';
-  if (pct > 0) return '#d97706';
-  return '#cbd5e1';
+  if (pct >= 80) return 'var(--forest, #15803d)';
+  if (pct >= 45) return 'var(--brand-color, #d94e2a)';
+  if (pct > 0) return 'var(--ochre, #b45309)';
+  return 'var(--switch-off, #d4d4d8)';
 }
 
 /**
@@ -226,12 +226,12 @@ export function buildHorizontalBarsSvg(items, {
 
     return `<g>`
       + `<title>${tip}</title>`
-      + `<text x="4" y="${fmt2(textY)}" fill="#1e293b" font-size="12" font-weight="500" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(shortName)}</text>`
-      + `<rect x="${trackX}" y="${fmt2(trackY)}" width="${trackW}" height="${trackH}" rx="5" fill="rgba(148,163,184,0.2)"/>`
+      + `<text x="4" y="${fmt2(textY)}" fill="var(--ink, #111113)" font-size="12" font-weight="500" font-family="system-ui,-apple-system,sans-serif">${escapeHtml(shortName)}</text>`
+      + `<rect x="${trackX}" y="${fmt2(trackY)}" width="${trackW}" height="${trackH}" rx="5" fill="var(--surface-subtle, #f1f1f3)"/>`
       + (fillW > 0
         ? `<rect x="${trackX}" y="${fmt2(trackY)}" width="${fmt2(fillW)}" height="${trackH}" rx="5" fill="${color}"/>`
         : '')
-      + `<text x="${w - 4}" y="${fmt2(textY)}" text-anchor="end" fill="#334155" font-size="12" font-weight="600" font-family="system-ui,-apple-system,sans-serif">${rawPct}%</text>`
+      + `<text x="${w - 4}" y="${fmt2(textY)}" text-anchor="end" fill="var(--ink-2, #52525b)" font-size="12" font-weight="600" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">${rawPct}%</text>`
       + `</g>`;
   }).join('');
 

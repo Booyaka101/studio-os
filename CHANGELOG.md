@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.0 - 2027-01-02
+
+**Upgrading:** No database migrations are included in this release. The service worker cache bumps to `studio-os-v3` (adding `/js/theme.js`) so returning clients pick up the updated styles and icon automatically.
+
+- **Booyaka v3 Design System (`public/css/custom.css`, `public/js/icon.svg`, `public/manifest.json`):** Refreshes the UI to Pure Paper light (`#f8f8f9`) and Crisp Obsidian dark (`#0c0c0d`) with Signal Terracotta accent (`#d94e2a` / `#f06a43`), fixed forest/ochre/crimson/steel semantic tokens, tabular monospace data helpers, zero CDN requests, and overridden Pico.css defaults.
+- **Theme Switching & Embed Sync (`public/js/theme.js`, `views/partials/theme_head.ejs`, `views/partials/{head,foot}.ejs`, `views/setup.ejs`, `views/public/embed_{buy,schedule}.ejs`):** Adds persistent `localStorage['booyaka:theme']` light/dark switching honoring `prefers-color-scheme`, same-origin `booyaka:theme` iframe `postMessage` synchronization, `?embed=1` chrome hiding, the `/` search focus shortcut, and the 16x16 geometric emblem mark and footer attribution. Extracts shared head boot/brand styles and runtime theme handling into a single partial and cached script.
+- **Default Brand & Telemetry Tokens (`src/app.js`, `src/db/index.js`, `src/db/schema.sql`, `src/lib/{branding,charts,ratelimit}.js`, `src/routes/{admin,admin_appointments,setup}.js`, `src/services/appointments.js`, `views/admin/{appointments,class_types,dashboard,settings}.ejs`, `views/public/appointments.ejs`):** Updates default studio brand, appointment, email, manifest, and SVG chart colors to v3 tokens (leaving applied migration `016-appointments.sql` unchanged). Replaces inline dashboard capacity bar and quick-action styles with CSS classes.
+- **Dependencies:** Includes merged Dependabot updates since `0.11.0` (`marked` and `nodemailer`).
+
 ## 0.11.0 - 2027-01-01
 
 **Upgrading:** Back up your SQLite database before upgrading. Schema migration `v21` (`021-bank-transfer-method.sql`) runs automatically on startup and rebuilds `payments` and `retail_sales` with `foreign_keys = OFF` outside the transaction (validated via `PRAGMA foreign_key_check`) to permit `'bank_transfer'` in their `method` CHECK constraints.
